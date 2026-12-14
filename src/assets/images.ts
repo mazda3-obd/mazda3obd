@@ -1,8 +1,9 @@
 import { ImageSourcePropType } from 'react-native';
 
 export const images: Record<'carHero' | 'carTop' | 'mazdaLogo', ImageSourcePropType> = {
-  /** Анимированный ракурс 3/4 спереди, GIF 640×360. */
-  carHero: require('../../assets/images/CarHero.gif'),
-  carTop: require('../../assets/images/CarTop.jpg'),
+  /** Ракурс 3/4 спереди, прозрачный фон, 1044×578. */
+  carHero: require('../../assets/images/CarHero.webp'),
+  /** Вид сверху, прозрачный фон, 510×1023. */
+  carTop: require('../../assets/images/CarTop.webp'),
   mazdaLogo: require('../../assets/images/MazdaLogo.png'),
 };

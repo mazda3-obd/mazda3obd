@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { storage } from '../utils/storage';
-import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { images } from '../assets/images';
 import { Icon } from '../components/ui/Icon';
 import { ScreenHeader } from '../components/ui/ScreenHeader';
@@ -22,11 +21,13 @@ const WHEELS: { key: WheelKey; short: string; name: string }[] = [
 
 // Геометрия схемы шин (карточка 358 pt; фото и точки — от центра).
 const BAY_H = 340;
-const CAR_W = 170;
+// Фото вида сверху 510×1023 (≈1:2), прозрачный фон.
 const CAR_H = 302;
+const CAR_W = Math.round(CAR_H * (510 / 1023));
 const CAR_TOP = 19;
-const DOT_DX = 58;
-const DOT_Y = { front: 79, rear: 255 };
+/** Колёсные арки: ~21 % и ~79 % длины кузова; колея — чуть внутри боковин. */
+const DOT_DX = 56;
+const DOT_Y = { front: Math.round(CAR_TOP + CAR_H * 0.21), rear: Math.round(CAR_TOP + CAR_H * 0.79) };
 const TILE = { w: 96, h: 92, side: 10, front: 33, rear: 209 };
 
 const conv = (bar: number | undefined, unit: Unit) => (bar === undefined ? undefined : unit === 'psi' ? bar * BAR_TO_PSI : bar);
@@ -122,35 +123,13 @@ function Dot({ x, y, warn }: { x: number; y: number; warn: boolean }) {
   );
 }
 
-/** Края фото мягко растворяются: 0→12% и 88→100% по ширине. */
-function EdgeFade() {
-  const fadeW = CAR_W * 0.12;
-  return (
-    <Svg width={CAR_W} height={CAR_H} style={StyleSheet.absoluteFill} pointerEvents="none">
-      <Defs>
-        <LinearGradient id="l" x1="0" y1="0" x2="1" y2="0">
-          <Stop offset="0" stopColor={colors.tireBay} stopOpacity={1} />
-          <Stop offset="1" stopColor={colors.tireBay} stopOpacity={0} />
-        </LinearGradient>
-        <LinearGradient id="r" x1="0" y1="0" x2="1" y2="0">
-          <Stop offset="0" stopColor={colors.tireBay} stopOpacity={0} />
-          <Stop offset="1" stopColor={colors.tireBay} stopOpacity={1} />
-        </LinearGradient>
-      </Defs>
-      <Rect x={0} y={0} width={fadeW} height={CAR_H} fill="url(#l)" />
-      <Rect x={CAR_W - fadeW} y={0} width={fadeW} height={CAR_H} fill="url(#r)" />
-    </Svg>
-  );
-}
-
 function TireBay({ wheels, unit }: { wheels: Record<WheelKey, WheelState>; unit: Unit }) {
   const [width, setWidth] = useState(358);
   const cx = width / 2;
   return (
     <View style={styles.bay} onLayout={(e) => setWidth(e.nativeEvent.layout.width)} accessibilityLabel="Схема давления в шинах">
       <View style={{ position: 'absolute', left: cx - CAR_W / 2, top: CAR_TOP, width: CAR_W, height: CAR_H }}>
-        <Image source={images.carTop} style={{ width: CAR_W, height: CAR_H }} resizeMode="cover" accessibilityLabel="Mazda 3, вид сверху" />
-        <EdgeFade />
+        <Image source={images.carTop} style={{ width: CAR_W, height: CAR_H }} resizeMode="contain" accessibilityLabel="Mazda 3, вид сверху" />
       </View>
       <Dot x={cx - DOT_DX} y={DOT_Y.front} warn={wheels.FL.warn} />
       <Dot x={cx + DOT_DX} y={DOT_Y.front} warn={wheels.FR.warn} />
