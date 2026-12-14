@@ -1,0 +1,254 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { BleStatus, FoundDevice, getBleManager } from '../services/bleManager';
+import { MockObdService } from '../services/mockObdService';
+import { ObdPoller, ObdSnapshot } from '../services/obdPoller';
+import { TripComputer } from '../services/obdParser';
+import { ObdTransport } from '../services/transport';
+import { useTripStore } from '../store/tripStore';
+
+const DEMO_KEY = 'mazda3obd.demoMode';
+const UI_THROTTLE_MS = 200;
+
+export type LinkStatus = BleStatus | 'initializing' | 'demo';
+
+/** Один бортовой компьютер на приложение: переживает переключение Demo/BLE. */
+const trip = new TripComputer();
+const tripLoaded = trip.load();
+
+/** Каждый цикл опроса (без троттлинга UI) — в журнал поездок. */
+function feedTripLog(s: ObdSnapshot) {
+  useTripStore.getState().ingest({
+    t: s.updatedAt,
+    rpm: s.values.rpm,
+    speedKmh: s.values.speed,
+    fuelLh: s.fuel.instant?.litersPerHour,
+    atfTempC: s.values.atfTemp,
+    awdRearPct: s.awd.rearPct,
+  });
+}
+
+export function useObd() {
+  const [demo, setDemoState] = useState<boolean | undefined>(undefined);
+  const [status, setStatus] = useState<LinkStatus>('idle');
+  const [statusInfo, setStatusInfo] = useState<string | undefined>();
+  const [snapshot, setSnapshot] = useState<ObdSnapshot | undefined>();
+  const [devices, setDevices] = useState<FoundDevice[]>([]);
+  const pollerRef = useRef<ObdPoller | undefined>(undefined);
+  /** Канал, по которому идёт текущий опрос (симулятор или BLE) — для диагностики. */
+  const transportRef = useRef<ObdTransport | undefined>(undefined);
+  const exclusiveRef = useRef(false);
+  const lastUi = useRef(0);
+  /** Выход из демо ради ручного подключения: эффект режима не должен запускать autoConnect. */
+  const manualConnectRef = useRef(false);
+  const demoRef = useRef<boolean | undefined>(undefined);
+  demoRef.current = demo;
+
+  const stopPoller = useCallback(() => {
+    pollerRef.current?.stop();
+    pollerRef.current = undefined;
+    transportRef.current = undefined;
+  }, []);
+
+  const startPoller = useCallback(
+    async (transport: ConstructorParameters<typeof ObdPoller>[0]) => {
+      stopPoller();
+      // Ссылку выставляем до await, чтобы параллельный вызов увидел, что опрос уже запускается.
+      const p = new ObdPoller(transport, trip);
+      pollerRef.current = p;
+      transportRef.current = transport;
+      await tripLoaded;
+      if (pollerRef.current !== p) return; // за время ожидания запустили другой опрос
+      p.onSnapshot((s) => {
+        feedTripLog(s);
+        const now = Date.now();
+        if (now - lastUi.current >= UI_THROTTLE_MS) {
+          lastUi.current = now;
+          setSnapshot(s);
+        }
+      });
+      p.onError((e) => setStatusInfo(e));
+      setSnapshot(p.snapshot());
+      await p.start();
+    },
+    [stopPoller],
+  );
+
+  // Загрузка режима при старте
+  useEffect(() => {
+    (async () => {
+      const saved = await AsyncStorage.getItem(DEMO_KEY);
+      const lastDev = await getBleManager().getLastDeviceId().catch(() => null);
+      // Первый запуск без сохранённого адаптера — сразу демо.
+      setDemoState(saved !== null ? saved === '1' : !lastDev);
+    })();
+  }, []);
+
+  // Подписка на статус BLE
+  useEffect(() => {
+    const ble = getBleManager();
+    return ble.onStatus((s, info) => {
+      if (pollerRef.current && s === 'disconnected') stopPoller();
+      setStatus((prev) => (prev === 'demo' ? prev : s));
+      setStatusInfo(info);
+      // Тихое переподключение адаптера: опрос нужно запустить заново.
+      if (s === 'connected' && !pollerRef.current && demoRef.current === false && !manualConnectRef.current) {
+        void startPoller(ble).then(() => setStatus('connected'));
+      }
+    });
+  }, [stopPoller, startPoller]);
+
+  const connectTo = useCallback(
+    async (id: string) => {
+      const ble = getBleManager();
+      try {
+        await ble.connect(id);
+        setStatus('initializing');
+        if (!pollerRef.current) await startPoller(ble);
+        setStatus('connected');
+      } catch (e) {
+        setStatus('error');
+        setStatusInfo(e instanceof Error ? e.message : String(e));
+      }
+    },
+    [startPoller],
+  );
+
+  // Переключение режимов
+  useEffect(() => {
+    if (demo === undefined) return;
+    let cancelled = false;
+    if (demo) {
+      void getBleManager().disconnect();
+      setStatus('demo');
+      setStatusInfo('Симулятор');
+      void startPoller(new MockObdService());
+    } else {
+      stopPoller();
+      setSnapshot(undefined);
+      if (manualConnectRef.current) {
+        // Идёт подключение через окно выбора (connectChooser) — статус ведёт оно.
+        manualConnectRef.current = false;
+        return;
+      }
+      setStatus('idle');
+      setStatusInfo(undefined);
+      (async () => {
+        const ble = getBleManager();
+        setStatus('connecting');
+        const ok = await ble.autoConnect().catch(() => false);
+        if (cancelled) return;
+        if (ok) {
+          setStatus('initializing');
+          if (!pollerRef.current) await startPoller(ble);
+          setStatus('connected');
+        } else {
+          setStatus('idle');
+        }
+      })();
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [demo, startPoller, stopPoller]);
+
+  useEffect(() => () => stopPoller(), [stopPoller]);
+
+  // Нет данных дольше порога (адаптер выдернули, связь пропала) — журнал закроет поездку сам.
+  useEffect(() => {
+    const id = setInterval(() => useTripStore.getState().checkStale(Date.now()), 5_000);
+    return () => clearInterval(id);
+  }, []);
+
+  /**
+   * Монопольный доступ к адаптеру (диагностика): фоновый опрос ставится на паузу,
+   * fn получает свободную очередь команд, после — опрос продолжается.
+   */
+  const runExclusive = useCallback(async <T,>(fn: (t: ObdTransport, demo: boolean) => Promise<T>): Promise<T> => {
+    const p = pollerRef.current;
+    const t = transportRef.current;
+    if (!p || !t || !t.isConnected()) throw new Error('Адаптер не подключён. Подключитесь или включите Демо.');
+    if (exclusiveRef.current) throw new Error('Диагностика уже выполняется');
+    exclusiveRef.current = true;
+    try {
+      await p.pause();
+      return await fn(t, t instanceof MockObdService);
+    } finally {
+      p.resume();
+      exclusiveRef.current = false;
+    }
+  }, []);
+
+  /**
+   * Web Bluetooth: системный выбор адаптера. Вызывать ПРЯМО из onClick — внутри
+   * requestDevice() стартует синхронно, до первого await (требование user gesture в iOS/Bluefy).
+   */
+  const connectChooser = useCallback(() => {
+    const ble = getBleManager();
+    const chooser = ble.requestAndConnect(); // ← первым делом, в том же тике, что и клик
+    if (demo) {
+      manualConnectRef.current = true;
+      setDemoState(false);
+      void AsyncStorage.setItem(DEMO_KEY, '0');
+    }
+    setStatus('scanning');
+    setStatusInfo(undefined);
+    chooser.then(
+      async () => {
+        setStatus('initializing');
+        if (!pollerRef.current) await startPoller(ble);
+        setStatus('connected');
+      },
+      () => {
+        // Отмена выбора или ошибка — статус уже выставлен через onStatus.
+      },
+    );
+  }, [demo, startPoller]);
+
+  const setDemo = useCallback((v: boolean) => {
+    setDemoState(v);
+    void AsyncStorage.setItem(DEMO_KEY, v ? '1' : '0');
+  }, []);
+
+  const scan = useCallback(async () => {
+    setDevices([]);
+    try {
+      await getBleManager().scan((d) => setDevices((prev) => (prev.some((p) => p.id === d.id) ? prev : [...prev, d])));
+    } catch (e) {
+      setStatus('error');
+      setStatusInfo(e instanceof Error ? e.message : String(e));
+    }
+  }, []);
+
+  const disconnect = useCallback(async () => {
+    stopPoller();
+    await getBleManager().disconnect();
+  }, [stopPoller]);
+
+  const resetTrip = useCallback(async () => {
+    await trip.resetTrip();
+    if (pollerRef.current) setSnapshot(pollerRef.current.snapshot());
+  }, []);
+
+  const resetAll = useCallback(async () => {
+    await trip.resetAll();
+    if (pollerRef.current) setSnapshot(pollerRef.current.snapshot());
+  }, []);
+
+  return {
+    demo: demo ?? false,
+    setDemo,
+    status,
+    statusInfo,
+    snapshot,
+    devices,
+    supportsScan: getBleManager().supportsScan,
+    scan,
+    connectTo,
+    connectChooser,
+    disconnect,
+    resetTrip,
+    resetAll,
+    runExclusive,
+  };
+}

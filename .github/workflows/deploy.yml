@@ -1,0 +1,56 @@
+# Сборка веб-версии (Expo Web → web/) и публикация в GitHub Pages при каждом push в main.
+# Один раз в репозитории: Settings → Pages → Build and deployment → Source: «GitHub Actions».
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: # ручной запуск из вкладки Actions
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# Одновременно идёт один деплой; новый push отменяет ожидающий.
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Build web
+        run: npm run build
+
+      # Папки с «_» (наш _expo/) Jekyll бы отбросил — отключаем его на всякий случай.
+      - name: Disable Jekyll
+        run: touch web/.nojekyll
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

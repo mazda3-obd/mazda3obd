@@ -1,0 +1,39 @@
+{
+  "name": "mazda3-obd",
+  "version": "0.1.0",
+  "private": true,
+  "main": "index.ts",
+  "scripts": {
+    "start": "expo start --dev-client",
+    "android": "expo run:android",
+    "ios": "expo run:ios",
+    "prebuild:ios": "npx expo prebuild --platform ios",
+    "ios:device": "npx expo run:ios --device",
+    "typecheck": "tsc --noEmit",
+    "web": "expo start --web",
+    "build": "expo export --platform web --output-dir web",
+    "build:web": "npm run build",
+    "serve:web": "npx serve web --single"
+  },
+  "dependencies": {
+    "@expo/metro-runtime": "~55.0.12",
+    "@react-native-async-storage/async-storage": "2.2.0",
+    "expo": "~55.0.32",
+    "expo-build-properties": "~55.0.18",
+    "expo-dev-client": "~55.0.41",
+    "expo-status-bar": "~55.0.6",
+    "react": "19.2.0",
+    "react-dom": "19.2.0",
+    "react-native": "0.83.10",
+    "react-native-ble-plx": "^3.5.1",
+    "react-native-safe-area-context": "~5.6.2",
+    "react-native-svg": "15.15.3",
+    "react-native-web": "^0.21.0",
+    "zustand": "^5.1.0"
+  },
+  "devDependencies": {
+    "@types/react": "~19.2.10",
+    "@types/web-bluetooth": "^0.0.22",
+    "typescript": "~5.9.2"
+  }
+}

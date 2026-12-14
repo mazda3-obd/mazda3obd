@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Mazda 3 — Двигатель и топливо</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0B0B0D}
+a{color:#F2F2F4}a:hover{color:#FFFFFF}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; position: relative; overflow: hidden; background: #0B0B0D; color: #F2F2F4; font-family: Manrope, system-ui, sans-serif; font-variant-numeric: tabular-nums; box-sizing: border-box; padding: 54px 16px 0">
+
+<header style="height: 56px; display: flex; flex-direction: column; justify-content: center; gap: 2px">
+<h1 style="margin: 0; font-size: 24px; line-height: 28px; font-weight: 800; letter-spacing: -0.3px">Двигатель</h1>
+<span style="font-size: 12px; line-height: 16px; color: #8E8E96; font-weight: 500">Расход топлива и температуры</span>
+</header>
+
+<section style="margin-top: 8px; border-radius: 24px; background: #141417; border: 1px solid #1F1F24; padding: 16px 18px 18px; display: flex; flex-direction: column; gap: 14px">
+<h2 style="margin: 0; font-size: 12px; letter-spacing: 1.4px; font-weight: 700; color: #8E8E96">ТОПЛИВО</h2>
+<div style="display: flex; justify-content: space-between; align-items: flex-end">
+<div style="display: flex; flex-direction: column; gap: 4px">
+<span style="font-size: 13px; color: #8E8E96; font-weight: 600">Средний за поездку</span>
+<div style="display: flex; align-items: baseline; gap: 6px"><span style="font-size: 56px; line-height: 56px; font-weight: 800; letter-spacing: -2px">11.6</span><span style="font-size: 14px; color: #8E8E96; font-weight: 600">л/100 км</span></div>
+<span style="font-size: 13px; color: #C9C9CF">42.1 км · 4.86 л</span>
+</div>
+<div style="display: flex; flex-direction: column; align-items: flex-end; gap: 4px; padding-bottom: 22px">
+<span style="font-size: 13px; color: #8E8E96; font-weight: 600">Сейчас</span>
+<div style="display: flex; align-items: baseline; gap: 4px"><span style="font-size: 30px; line-height: 32px; font-weight: 800; color: #C9C9CF">6.0</span><span style="font-size: 12px; color: #8E8E96; font-weight: 600">л/100</span></div>
+</div>
+</div>
+<div style="height: 1px; background: #23232A"></div>
+<div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 16px">
+<div style="display: flex; flex-direction: column; gap: 4px">
+<span style="font-size: 13px; color: #8E8E96; font-weight: 600">Общий средний</span>
+<span style="font-size: 20px; line-height: 24px; font-weight: 800">11.6 <span style="font-size: 12px; color: #8E8E96; font-weight: 600">л/100 · 42 км</span></span>
+</div>
+<div style="display: flex; flex-direction: column; align-items: flex-end; gap: 6px; width: 150px">
+<span style="display: flex; align-items: center; gap: 6px; font-size: 13px; color: #F5A524; font-weight: 700"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 9v4M12 17h.01"></path><circle cx="12" cy="12" r="9"></circle></svg>В баке мало</span>
+<span style="font-size: 20px; line-height: 24px; font-weight: 800; color: #F5A524">8% · 3.8 л</span>
+<div style="width: 100%; height: 6px; border-radius: 3px; background: #23232A; overflow: hidden"><div style="width: 8%; min-width: 8px; height: 100%; border-radius: 3px; background: #F5A524"></div></div>
+</div>
+</div>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 2px">
+<button type="button" style="height: 48px; border-radius: 14px; border: 0; background: #23232A; color: #F2F2F4; font-family: inherit; font-size: 14px; font-weight: 700; cursor: pointer">Сбросить поездку</button>
+<button type="button" style="height: 48px; border-radius: 14px; border: 1px solid #3A2228; background: transparent; color: #FF6B7A; font-family: inherit; font-size: 14px; font-weight: 700; cursor: pointer">Сбросить всё</button>
+</div>
+</section>
+
+<section style="margin-top: 12px; border-radius: 24px; background: #141417; border: 1px solid #1F1F24; padding: 16px 18px 18px; display: flex; flex-direction: column; gap: 12px">
+<h2 style="margin: 0; font-size: 12px; letter-spacing: 1.4px; font-weight: 700; color: #8E8E96">ТЕМПЕРАТУРЫ</h2>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px">
+<sc-for list="{{ temps }}" as="t" hint-placeholder-count="4">
+<div style="height: 84px; box-sizing: border-box; padding: 12px 14px; border-radius: 16px; background: #1B1B20; display: flex; flex-direction: column; justify-content: space-between">
+<span style="font-size: 13px; color: #8E8E96; font-weight: 600">{{ t.label }}</span>
+<div style="display: flex; align-items: baseline; gap: 4px"><span style="font-size: 30px; line-height: 32px; font-weight: 800">{{ t.value }}</span><span style="font-size: 13px; color: #8E8E96; font-weight: 600">°C</span></div>
+<div style="height: 4px; border-radius: 2px; background: #2A2A31; overflow: hidden"><div style="{{ t.bar }}"></div></div>
+</div>
+</sc-for>
+</div>
+</section>
+
+<nav aria-label="Разделы" style="position: absolute; left: 0; right: 0; bottom: 0; height: 84px; box-sizing: border-box; padding: 8px 12px 26px; display: flex; background: #0B0B0D; border-top: 1px solid #1F1F24">
+<a href="Main.dc.html" style="flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; text-decoration: none; color: #8E8E96; font-size: 11px; font-weight: 600"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 17a9 9 0 1 1 17 0"></path><path d="m12 13 4-5"></path><circle cx="12" cy="13" r="1.4"></circle></svg>Езда</a>
+<a href="Tires.dc.html" style="flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; text-decoration: none; color: #8E8E96; font-size: 11px; font-weight: 600"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><circle cx="12" cy="12" r="4"></circle><path d="M12 3v5M12 16v5M3 12h5M16 12h5"></path></svg>Шины</a>
+<a href="Engine.dc.html" aria-current="page" style="flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; text-decoration: none; color: #FF4D5E; font-size: 11px; font-weight: 700"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16"></path><path d="M3 21h12"></path><path d="M7 8h4"></path><path d="M14 10h2a2 2 0 0 1 2 2v4a1.5 1.5 0 0 0 3 0V8l-3-3"></path></svg>Двигатель</a>
+</nav>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var list = [
+      { label: 'Масло ДВС', value: 102 },
+      { label: 'Масло АКПП', value: 85 },
+      { label: 'Антифриз (ОЖ)', value: 92 },
+      { label: 'Впуск (IAT)', value: 32 }
+    ];
+    return {
+      temps: list.map(function (t) {
+        var pct = Math.max(4, Math.min(100, Math.round(t.value / 130 * 100)));
+        return { label: t.label, value: t.value, bar: 'height: 100%; border-radius: 2px; background: #E4E4E8; width: ' + pct + '%' };
+      })
+    };
+  }
+}
+</script>
+</body>
+</html>

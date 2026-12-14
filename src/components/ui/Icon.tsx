@@ -1,0 +1,87 @@
+import React from 'react';
+import Svg, { Circle, Path, Rect } from 'react-native-svg';
+
+export type IconName = 'gauge' | 'tire' | 'fuel' | 'bolt' | 'lock' | 'warning' | 'alert' | 'route' | 'engine' | 'chevron' | 'search' | 'check';
+
+interface Props {
+  name: IconName;
+  size?: number;
+  color: string;
+  strokeWidth?: number;
+}
+
+/** Иконки в стиле SF Symbols, контуры взяты из html/*.dc.html дизайна. */
+export function Icon({ name, size = 24, color, strokeWidth = 2 }: Props) {
+  const common = { stroke: color, strokeWidth, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, fill: 'none' };
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      {name === 'gauge' && (
+        <>
+          <Path d="M3.5 17a9 9 0 1 1 17 0" {...common} />
+          <Path d="m12 13 4-5" {...common} />
+          <Circle cx={12} cy={13} r={1.4} {...common} />
+        </>
+      )}
+      {name === 'tire' && (
+        <>
+          <Circle cx={12} cy={12} r={9} {...common} />
+          <Circle cx={12} cy={12} r={4} {...common} />
+          <Path d="M12 3v5M12 16v5M3 12h5M16 12h5" {...common} />
+        </>
+      )}
+      {name === 'fuel' && (
+        <>
+          <Path d="M4 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16" {...common} />
+          <Path d="M3 21h12" {...common} />
+          <Path d="M7 8h4" {...common} />
+          <Path d="M14 10h2a2 2 0 0 1 2 2v4a1.5 1.5 0 0 0 3 0V8l-3-3" {...common} />
+        </>
+      )}
+      {name === 'bolt' && <Path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z" {...common} />}
+      {name === 'lock' && (
+        <>
+          <Rect x={5} y={11} width={14} height={10} rx={2} {...common} />
+          <Path d="M8 11V7a4 4 0 0 1 8 0v4" {...common} />
+        </>
+      )}
+      {name === 'warning' && (
+        <>
+          <Path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" {...common} />
+          <Path d="M12 9v4M12 17h.01" {...common} />
+        </>
+      )}
+      {name === 'route' && (
+        <>
+          <Circle cx={6} cy={19} r={2.2} {...common} />
+          <Circle cx={18} cy={5} r={2.2} {...common} />
+          <Path d="M8.2 19H16a3.5 3.5 0 0 0 0-7H8a3.5 3.5 0 0 1 0-7h7.8" {...common} />
+        </>
+      )}
+      {name === 'engine' && (
+        <>
+          <Path d="M7 7h6v2h3l2 2h2v6h-2l-2 2H9l-2-2H5v-3H3v-3h2V9h2z" {...common} />
+          <Path d="M10 4h4M12 4v3" {...common} />
+        </>
+      )}
+      {name === 'chevron' && <Path d="m6 9 6 6 6-6" {...common} />}
+      {name === 'search' && (
+        <>
+          <Circle cx={11} cy={11} r={6.5} {...common} />
+          <Path d="m16 16 4.5 4.5" {...common} />
+        </>
+      )}
+      {name === 'check' && (
+        <>
+          <Circle cx={12} cy={12} r={9} {...common} />
+          <Path d="m8 12.5 2.7 2.7L16 10" {...common} />
+        </>
+      )}
+      {name === 'alert' && (
+        <>
+          <Path d="M12 9v4M12 17h.01" {...common} />
+          <Circle cx={12} cy={12} r={9} {...common} />
+        </>
+      )}
+    </Svg>
+  );
+}
