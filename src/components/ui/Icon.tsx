@@ -1,7 +1,7 @@
 import React from 'react';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 
-export type IconName = 'gauge' | 'tire' | 'fuel' | 'bolt' | 'lock' | 'warning' | 'alert' | 'route' | 'engine' | 'chevron' | 'search' | 'check' | 'wrench' | 'plus' | 'pencil';
+export type IconName = 'gauge' | 'tire' | 'fuel' | 'bolt' | 'lock' | 'warning' | 'alert' | 'route' | 'engine' | 'chevron' | 'search' | 'check' | 'wrench' | 'plus' | 'pencil' | 'share' | 'download';
 
 interface Props {
   name: IconName;
@@ -78,6 +78,18 @@ export function Icon({ name, size = 24, color, strokeWidth = 2 }: Props) {
       )}
       {name === 'wrench' && (
         <Path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.8-3.8a6 6 0 0 1-7.9 7.9l-6.9 6.9a2.1 2.1 0 0 1-3-3l6.9-6.9a6 6 0 0 1 7.9-7.9z" {...common} />
+      )}
+      {name === 'share' && (
+        <>
+          <Path d="M12 3v12M8 7l4-4 4 4" {...common} />
+          <Path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7" {...common} />
+        </>
+      )}
+      {name === 'download' && (
+        <>
+          <Path d="M12 3v12M8 11l4 4 4-4" {...common} />
+          <Path d="M5 17v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2" {...common} />
+        </>
       )}
       {name === 'plus' && <Path d="M12 5v14M5 12h14" {...common} />}
       {name === 'pencil' && (

@@ -15,7 +15,9 @@ import {
   useMaintenanceStore,
 } from '../store/maintenanceStore';
 import { colors, num, sectionTitle, space } from '../theme';
+import { applyBackup, backupFilename, buildBackup, describeBackup, parseBackup, pickTextFile } from '../utils/backup';
 import { confirmAction } from '../utils/confirm';
+import { shareTextFile } from '../utils/shareFile';
 
 // ───────────── Форматирование и ввод ─────────────
 
@@ -418,6 +420,57 @@ function ItemCard({ item, odo, onService, onEdit }: { item: MaintenanceItem; odo
   );
 }
 
+// ───────────── Резервная копия ─────────────
+
+function BackupCard() {
+  const [msg, setMsg] = useState<{ text: string; error?: boolean }>();
+
+  const exportFile = async () => {
+    setMsg(undefined);
+    try {
+      await shareTextFile(backupFilename(), JSON.stringify(buildBackup(), null, 2), 'application/json');
+    } catch (e) {
+      setMsg({ text: e instanceof Error ? e.message : String(e), error: true });
+    }
+  };
+
+  // Окно выбора файла открывается прямо из нажатия — иначе браузер его заблокирует.
+  const importFile = () => {
+    setMsg(undefined);
+    pickTextFile(
+      (text) => {
+        const r = parseBackup(text);
+        if (!r.ok) return setMsg({ text: r.error, error: true });
+        confirmAction(
+          'Восстановить из копии?',
+          `${describeBackup(r.data)}\n\nТекущие данные ухода и журнал поездок на этом устройстве будут заменены.`,
+          'Восстановить',
+          () => {
+            applyBackup(r.data);
+            setMsg({ text: 'Данные восстановлены из копии.' });
+          },
+        );
+      },
+      (text) => setMsg({ text, error: true }),
+    );
+  };
+
+  return (
+    <Card style={styles.backupCard}>
+      <Text style={sectionTitle} accessibilityRole="header">Резервная копия</Text>
+      <Text style={styles.help}>
+        Уход, история замен и журнал поездок хранятся только в этом браузере. Сохраните копию в файл (например, в «Файлы» или iCloud), чтобы
+        не потерять их при очистке браузера или смене телефона.
+      </Text>
+      <View style={styles.sheetButtons}>
+        <Button label="Экспорт" icon="share" onPress={() => void exportFile()} style={{ flex: 1 }} a11y="Экспорт данных в файл" />
+        <Button label="Импорт" icon="download" onPress={importFile} style={{ flex: 1 }} a11y="Импорт данных из файла" />
+      </View>
+      {msg ? <Text style={[styles.help, { color: msg.error ? colors.accentText : colors.ok, fontWeight: '600' }]}>{msg.text}</Text> : null}
+    </Card>
+  );
+}
+
 // ───────────── Экран ─────────────
 
 export function MaintenanceScreen() {
@@ -449,6 +502,7 @@ export function MaintenanceScreen() {
         )}
         ItemSeparatorComponent={() => <View style={{ height: space.gap }} />}
         ListHeaderComponent={header}
+        ListFooterComponent={<View style={{ paddingTop: space.gap }}><BackupCard /></View>}
         ListEmptyComponent={
           <View style={{ gap: 12, alignItems: 'flex-start' }}>
             <Text style={styles.help}>Карточек нет. Добавьте расходник или верните стандартный список для Mazda 3 2.5 AWD.</Text>
@@ -471,6 +525,7 @@ const styles = StyleSheet.create({
   baseline: { flexDirection: 'row', alignItems: 'baseline', gap: 6 },
 
   odoCard: { gap: 8 },
+  backupCard: { gap: 10 },
   odoTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   odoRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   odoValue: { fontSize: 38, lineHeight: 44, fontWeight: '800', color: colors.text, letterSpacing: -0.6 },
