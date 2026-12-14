@@ -1,8 +1,8 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { colors } from '../../theme';
+import { colors, NAV } from '../../theme';
 import { Icon, IconName } from './Icon';
+import { blur, useNavInsets } from './Screen';
 
 export interface TabDef<K extends string> {
   key: K;
@@ -10,25 +10,30 @@ export interface TabDef<K extends string> {
   icon: IconName;
 }
 
-/** Таб-бар: фон bg, верхняя граница 1 pt border, активная вкладка accentText. */
+/**
+ * Нижняя панель — плавающая стеклянная капсула 72 pt (left/right 16, снизу safe area + 8).
+ * Активная вкладка: подложка borderStrong, accentText, 700.
+ */
 export function TabBar<K extends string>({ tabs, active, onChange }: { tabs: TabDef<K>[]; active: K; onChange: (k: K) => void }) {
-  const insets = useSafeAreaInsets();
+  const nav = useNavInsets();
   return (
-    <View style={[styles.bar, { paddingBottom: Math.max(insets.bottom, 8) }]} accessibilityRole="tablist">
+    <View style={[styles.bar, blur(20), { bottom: nav.tabBottom }]} accessibilityRole="tablist">
       {tabs.map((t) => {
         const on = t.key === active;
         const color = on ? colors.accentText : colors.textMuted;
         return (
           <Pressable
             key={t.key}
-            style={styles.tab}
+            style={[styles.tab, on && styles.tabOn]}
             onPress={() => onChange(t.key)}
             accessibilityRole="tab"
             accessibilityLabel={t.label}
             accessibilityState={{ selected: on }}
           >
-            <Icon name={t.icon} color={color} />
-            <Text style={[styles.label, { color, fontWeight: on ? '700' : '600' }]}>{t.label}</Text>
+            <Icon name={t.icon} size={22} color={color} />
+            <Text style={[styles.label, { color, fontWeight: on ? '700' : '600' }]} numberOfLines={1}>
+              {t.label}
+            </Text>
           </Pressable>
         );
       })}
@@ -38,13 +43,19 @@ export function TabBar<K extends string>({ tabs, active, onChange }: { tabs: Tab
 
 const styles = StyleSheet.create({
   bar: {
+    position: 'absolute',
+    left: 16,
+    right: 16,
+    height: NAV.tabH,
+    padding: 8,
+    gap: 4,
     flexDirection: 'row',
-    paddingTop: 8,
-    paddingHorizontal: 12,
-    backgroundColor: colors.bg,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
+    borderRadius: 36,
+    backgroundColor: colors.glass,
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
   },
-  tab: { flex: 1, minHeight: 50, alignItems: 'center', justifyContent: 'center', gap: 4 },
+  tab: { flex: 1, minWidth: 0, borderRadius: 28, alignItems: 'center', justifyContent: 'center', gap: 3 },
+  tabOn: { backgroundColor: colors.borderStrong },
   label: { fontSize: 11 },
 });

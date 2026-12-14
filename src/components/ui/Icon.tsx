@@ -1,7 +1,7 @@
 import React from 'react';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 
-export type IconName = 'gauge' | 'tire' | 'fuel' | 'bolt' | 'lock' | 'warning' | 'alert' | 'route' | 'engine' | 'chevron' | 'search' | 'check' | 'wrench' | 'plus' | 'pencil' | 'share' | 'download';
+export type IconName = 'gauge' | 'tire' | 'fuel' | 'bolt' | 'lock' | 'warning' | 'alert' | 'route' | 'engine' | 'chevron' | 'chevronUp' | 'search' | 'check' | 'wrench' | 'plus' | 'pencil' | 'share' | 'download';
 
 interface Props {
   name: IconName;
@@ -52,28 +52,29 @@ export function Icon({ name, size = 24, color, strokeWidth = 2 }: Props) {
       )}
       {name === 'route' && (
         <>
-          <Circle cx={6} cy={19} r={2.2} {...common} />
-          <Circle cx={18} cy={5} r={2.2} {...common} />
-          <Path d="M8.2 19H16a3.5 3.5 0 0 0 0-7H8a3.5 3.5 0 0 1 0-7h7.8" {...common} />
+          <Circle cx={6} cy={19} r={2.5} {...common} />
+          <Circle cx={18} cy={5} r={2.5} {...common} />
+          <Path d="M8.5 19H17a3.5 3.5 0 0 0 0-7H7a3.5 3.5 0 0 1 0-7h8.5" {...common} />
         </>
       )}
       {name === 'engine' && (
         <>
-          <Path d="M7 7h6v2h3l2 2h2v6h-2l-2 2H9l-2-2H5v-3H3v-3h2V9h2z" {...common} />
-          <Path d="M10 4h4M12 4v3" {...common} />
+          <Path d="M4 10h2V8h3V6h6v2h2l2 2h2v6h-2l-2 2h-2v2H8l-2-2H4z" {...common} />
+          <Path d="M9 6V4h6v2" {...common} />
         </>
       )}
       {name === 'chevron' && <Path d="m6 9 6 6 6-6" {...common} />}
+      {name === 'chevronUp' && <Path d="m6 15 6-6 6 6" {...common} />}
       {name === 'search' && (
         <>
-          <Circle cx={11} cy={11} r={6.5} {...common} />
-          <Path d="m16 16 4.5 4.5" {...common} />
+          <Circle cx={11} cy={11} r={7} {...common} />
+          <Path d="m20 20-3.5-3.5" {...common} />
         </>
       )}
       {name === 'check' && (
         <>
           <Circle cx={12} cy={12} r={9} {...common} />
-          <Path d="m8 12.5 2.7 2.7L16 10" {...common} />
+          <Path d="m8.5 12.5 2.5 2.5 4.5-5" {...common} />
         </>
       )}
       {name === 'wrench' && (
@@ -94,8 +95,8 @@ export function Icon({ name, size = 24, color, strokeWidth = 2 }: Props) {
       {name === 'plus' && <Path d="M12 5v14M5 12h14" {...common} />}
       {name === 'pencil' && (
         <>
+          <Path d="M12 20h9" {...common} />
           <Path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" {...common} />
-          <Path d="M13.5 6.5l3 3" {...common} />
         </>
       )}
       {name === 'alert' && (

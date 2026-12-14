@@ -1,66 +1,45 @@
 import React, { useEffect, useState } from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { storage } from '../utils/storage';
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { images } from '../assets/images';
-import { Icon } from '../components/ui/Icon';
-import { ScreenHeader } from '../components/ui/ScreenHeader';
+import { DashHeader, LinkProps } from '../components/DashHeader';
+import { Bar, BigNumber, FadedImage, Glow, haloOf, Screen, SubLine } from '../components/ui/Screen';
 import { LIMITS } from '../config/mazdaPids';
-import { ObdSnapshot, WheelData } from '../services/obdPoller';
-import { BAR_TO_PSI, colors, fmt, num, space, UI_LIMITS } from '../theme';
+import { ObdSnapshot } from '../services/obdPoller';
+import { BAR_TO_PSI, colors, fmt, num } from '../theme';
+import { storage } from '../utils/storage';
 
 type Unit = 'bar' | 'psi';
 type WheelKey = 'FL' | 'FR' | 'RL' | 'RR';
 const UNIT_KEY = 'mazda3obd.pressureUnit';
 
-const WHEELS: { key: WheelKey; short: string; name: string }[] = [
-  { key: 'FL', short: 'ПЛ', name: 'Передняя левая' },
-  { key: 'FR', short: 'ПП', name: 'Передняя правая' },
-  { key: 'RL', short: 'ЗЛ', name: 'Задняя левая' },
-  { key: 'RR', short: 'ЗП', name: 'Задняя правая' },
-];
+const NAME: Record<WheelKey, string> = { FL: 'Передняя левая', FR: 'Передняя правая', RL: 'Задняя левая', RR: 'Задняя правая' };
+const SHORT: Record<WheelKey, string> = { FL: 'ПЛ', FR: 'ПП', RL: 'ЗЛ', RR: 'ЗП' };
 
-// Геометрия схемы шин (карточка 358 pt; фото и точки — от центра).
-const BAY_H = 340;
-// Фото вида сверху 510×1023 (≈1:2), прозрачный фон.
-const CAR_H = 302;
-const CAR_W = Math.round(CAR_H * (510 / 1023));
-const CAR_TOP = 19;
-/** Колёсные арки: ~21 % и ~79 % длины кузова; колея — чуть внутри боковин. */
-const DOT_DX = 56;
-const DOT_Y = { front: Math.round(CAR_TOP + CAR_H * 0.21), rear: Math.round(CAR_TOP + CAR_H * 0.79) };
-const TILE = { w: 96, h: 92, side: 10, front: 33, rear: 209 };
+/** Шкала давления, bar. */
+const SCALE = { min: 1.8, max: 3.0 };
 
 const conv = (bar: number | undefined, unit: Unit) => (bar === undefined ? undefined : unit === 'psi' ? bar * BAR_TO_PSI : bar);
 const fmtP = (bar: number | undefined, unit: Unit) => fmt(conv(bar, unit), unit === 'psi' ? 1 : 2);
-const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : undefined);
+const scalePos = (bar: number) => (bar - SCALE.min) / (SCALE.max - SCALE.min);
 
-interface WheelState {
-  bar?: number;
-  tempC?: number;
-  /** Насколько ниже среднего по трём остальным, bar. */
-  delta?: number;
-  low: boolean;
-  /** Вне допустимого диапазона (из сервиса опроса). */
-  outOfRange: boolean;
-  warn: boolean;
+type Level = 'low' | 'high' | 'ok' | 'none';
+function levelOf(bar?: number): Level {
+  if (bar === undefined) return 'none';
+  if (bar < LIMITS.tpms.lowBar) return 'low';
+  if (bar > LIMITS.tpms.highBar) return 'high';
+  return 'ok';
 }
 
-function analyze(tpms: ObdSnapshot['tpms']): Record<WheelKey, WheelState> {
-  const out = {} as Record<WheelKey, WheelState>;
-  for (const { key } of WHEELS) {
-    const w: WheelData = tpms[key];
-    const others = WHEELS.filter((o) => o.key !== key)
-      .map((o) => tpms[o.key].pressureBar)
-      .filter((v): v is number => v !== undefined);
-    const avg = others.length === 3 ? mean(others) : undefined;
-    const delta = avg !== undefined && w.pressureBar !== undefined ? avg - w.pressureBar : undefined;
-    const low = delta !== undefined && delta >= UI_LIMITS.tireDeltaBar;
-    out[key] = { bar: w.pressureBar, tempC: w.tempC, delta, low, outOfRange: w.warn, warn: low || w.warn };
-  }
-  return out;
+/** Худшее колесо: дальше всех за пределами нормы; если все в норме — с самым низким давлением. */
+function worstWheel(tpms: ObdSnapshot['tpms']): WheelKey | undefined {
+  const keys = (Object.keys(NAME) as WheelKey[]).filter((k) => tpms[k].pressureBar !== undefined);
+  if (keys.length === 0) return undefined;
+  const out = (k: WheelKey) => {
+    const b = tpms[k].pressureBar!;
+    return Math.max(LIMITS.tpms.lowBar - b, b - LIMITS.tpms.highBar, 0);
+  };
+  return [...keys].sort((a, b) => out(b) - out(a) || tpms[a].pressureBar! - tpms[b].pressureBar!)[0];
 }
-
-// ───────────── Компоненты ─────────────
 
 function UnitSwitch({ unit, onChange }: { unit: Unit; onChange: (u: Unit) => void }) {
   return (
@@ -85,103 +64,54 @@ function UnitSwitch({ unit, onChange }: { unit: Unit; onChange: (u: Unit) => voi
   );
 }
 
-function WheelTile({ short, name, w, unit, style }: { short: string; name: string; w: WheelState; unit: Unit; style: object }) {
-  const warn = w.warn;
-  const a11y =
-    `${name}: ${fmtP(w.bar, unit)} ${unit === 'bar' ? 'бар' : 'пси'}, ${fmt(w.tempC)} градусов` +
-    (w.low ? ', ниже остальных' : w.outOfRange ? ', давление вне нормы' : '');
+/** Машина сверху (нос влево, верх картинки — правый борт) с точками на колёсах и подписями давления. */
+function TopView({ tpms, unit }: { tpms: ObdSnapshot['tpms']; unit: Unit }) {
+  const { width } = useWindowDimensions();
+  const k = Math.min(1.15, width / 390);
+  const s = (v: number) => v * k;
+  // Начало блока — y 400 на макете; картинка 340×191 по центру экрана.
+  const cx = (width - 32) / 2; // центр блока (контент с полями 16)
+  const imgLeft = cx - s(170);
+  const wheels: { key: WheelKey; dx: number; row: 'top' | 'bottom' }[] = [
+    { key: 'FR', dx: 63, row: 'top' },
+    { key: 'RR', dx: 260.2, row: 'top' },
+    { key: 'FL', dx: 63, row: 'bottom' },
+    { key: 'RL', dx: 260.2, row: 'bottom' },
+  ];
   return (
-    <View style={[styles.tile, warn && styles.tileWarn, style]} accessible accessibilityLabel={a11y}>
-      <Text style={[styles.tileLabel, warn && { color: colors.warning }]}>{short}</Text>
-      <Text style={[styles.tileValue, num, warn && { color: colors.warning }]}>{fmtP(w.bar, unit)}</Text>
-      <Text style={[styles.tileSub, num, warn && { color: colors.warningTileSub }]}>
-        {unit} · {fmt(w.tempC)} °C
-      </Text>
+    <View style={[styles.art, { height: s(246) }]}>
+      <Glow left={cx - s(235)} top={s(-10)} width={s(470)} height={s(300)} color="#3A3A44" opacity={0.55} />
+      <FadedImage source={images.carTop} width={s(340)} height={s(191)} mask="radial" style={{ left: imgLeft, top: s(32) }} a11y="Mazda 3, вид сверху" />
+      {wheels.map(({ key, dx, row }) => {
+        const bar = tpms[key].pressureBar;
+        const warn = levelOf(bar) === 'low' || levelOf(bar) === 'high' || tpms[key].warn;
+        const color = warn ? colors.warning : colors.neutralBar;
+        const dotTop = s(32) + s(row === 'top' ? 25.56 : 155.44);
+        const x = imgLeft + s(dx);
+        return (
+          <React.Fragment key={key}>
+            <View
+              pointerEvents="none"
+              style={[styles.dot, { left: x, top: dotTop, backgroundColor: color, boxShadow: `0 0 0 5px ${haloOf(color, warn ? 0.3 : 0.18)}` } as object]}
+            />
+            <View style={[styles.labelWrap, { left: x + 5 - 60, top: row === 'top' ? s(10) : s(227) }]}>
+              <Text
+                style={styles.wheelShort}
+                accessibilityLabel={`${NAME[key]}: ${fmtP(bar, unit)} ${unit === 'bar' ? 'бар' : 'пси'}${warn ? ', вне нормы' : ''}`}
+              >
+                {SHORT[key]} <Text style={[styles.wheelVal, num, { color: warn ? colors.warning : colors.text }]}>{fmtP(bar, unit)}</Text>
+              </Text>
+            </View>
+          </React.Fragment>
+        );
+      })}
     </View>
   );
 }
 
-function Dot({ x, y, warn }: { x: number; y: number; warn: boolean }) {
-  const halo = warn ? 5 : 4;
-  return (
-    <View
-      pointerEvents="none"
-      style={{
-        position: 'absolute',
-        left: x - 5 - halo,
-        top: y - 5 - halo,
-        width: 10 + halo * 2,
-        height: 10 + halo * 2,
-        borderRadius: 5 + halo,
-        backgroundColor: warn ? 'rgba(245,165,36,0.28)' : 'rgba(228,228,232,0.18)',
-        alignItems: 'center',
-        justifyContent: 'center',
-      }}
-    >
-      <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: warn ? colors.warning : colors.neutralBar }} />
-    </View>
-  );
-}
-
-function TireBay({ wheels, unit }: { wheels: Record<WheelKey, WheelState>; unit: Unit }) {
-  const [width, setWidth] = useState(358);
-  const cx = width / 2;
-  return (
-    <View style={styles.bay} onLayout={(e) => setWidth(e.nativeEvent.layout.width)} accessibilityLabel="Схема давления в шинах">
-      <View style={{ position: 'absolute', left: cx - CAR_W / 2, top: CAR_TOP, width: CAR_W, height: CAR_H }}>
-        <Image source={images.carTop} style={{ width: CAR_W, height: CAR_H }} resizeMode="contain" accessibilityLabel="Mazda 3, вид сверху" />
-      </View>
-      <Dot x={cx - DOT_DX} y={DOT_Y.front} warn={wheels.FL.warn} />
-      <Dot x={cx + DOT_DX} y={DOT_Y.front} warn={wheels.FR.warn} />
-      <Dot x={cx - DOT_DX} y={DOT_Y.rear} warn={wheels.RL.warn} />
-      <Dot x={cx + DOT_DX} y={DOT_Y.rear} warn={wheels.RR.warn} />
-      {WHEELS.map((wh) => (
-        <WheelTile
-          key={wh.key}
-          short={wh.short}
-          name={wh.name}
-          w={wheels[wh.key]}
-          unit={unit}
-          style={{
-            [wh.key.endsWith('L') ? 'left' : 'right']: TILE.side,
-            top: wh.key.startsWith('F') ? TILE.front : TILE.rear,
-          }}
-        />
-      ))}
-    </View>
-  );
-}
-
-function WarningBanner({ title, text }: { title: string; text: string }) {
-  return (
-    <View style={styles.banner} accessible accessibilityRole="alert" accessibilityLabel={`Внимание. ${title}. ${text}`}>
-      <View style={{ marginTop: 1 }}>
-        <Icon name="warning" size={22} color={colors.warning} />
-      </View>
-      <View style={{ flex: 1, gap: 4 }}>
-        <Text style={styles.bannerTitle}>{title}</Text>
-        <Text style={styles.bannerText}>{text}</Text>
-      </View>
-    </View>
-  );
-}
-
-function AvgTile({ label, bar, unit }: { label: string; bar?: number; unit: Unit }) {
-  return (
-    <View style={styles.avg} accessible accessibilityLabel={`${label}: ${fmtP(bar, unit)} ${unit === 'bar' ? 'бар' : 'пси'}`}>
-      <Text style={styles.avgLabel}>{label}</Text>
-      <Text style={[styles.avgValue, num]}>
-        {fmtP(bar, unit)} <Text style={styles.avgUnit}>{unit}</Text>
-      </Text>
-    </View>
-  );
-}
-
-// ───────────── Экран ─────────────
-
-export function TiresScreen({ snapshot }: { snapshot: ObdSnapshot }) {
+/** Приборка · Шины: давление худшего колеса, шкала нормы, машина сверху. */
+export function TiresScreen({ snapshot, ...link }: LinkProps & { snapshot: ObdSnapshot }) {
   const [unit, setUnit] = useState<Unit>('bar');
-
   useEffect(() => {
     storage.getItem(UNIT_KEY).then((v) => v === 'psi' && setUnit('psi'), () => undefined);
   }, []);
@@ -190,91 +120,57 @@ export function TiresScreen({ snapshot }: { snapshot: ObdSnapshot }) {
     void storage.setItem(UNIT_KEY, u);
   };
 
-  const wheels = analyze(snapshot.tpms);
-  const lowest = WHEELS.filter((w) => wheels[w.key].low).sort((a, b) => (wheels[b.key].delta ?? 0) - (wheels[a.key].delta ?? 0))[0];
-  const outOfRange = WHEELS.find((w) => wheels[w.key].outOfRange);
-
-  let banner: { title: string; text: string } | undefined;
-  const advice = 'Проверьте шину и подкачайте до нормы с таблички на стойке водительской двери.';
-  if (lowest) {
-    const d = wheels[lowest.key].delta ?? 0;
-    const dTxt = unit === 'psi' ? `${(d * BAR_TO_PSI).toFixed(1)} psi` : `${d.toFixed(2)} bar`;
-    banner = { title: `${lowest.name} ниже остальных`, text: `${dTxt} ниже среднего по другим колёсам. ${advice}` };
-  } else if (outOfRange) {
-    const w = wheels[outOfRange.key];
-    banner = {
-      title: `${outOfRange.name}: давление вне нормы`,
-      text: `${fmtP(w.bar, unit)} ${unit} при норме ${fmtP(LIMITS.tpms.lowBar, unit)}–${fmtP(LIMITS.tpms.highBar, unit)} ${unit}. ${advice}`,
-    };
-  }
-
-  const frontAvg = mean([wheels.FL.bar, wheels.FR.bar].filter((v): v is number => v !== undefined));
-  const rearAvg = mean([wheels.RL.bar, wheels.RR.bar].filter((v): v is number => v !== undefined));
+  const tpms = snapshot.tpms;
+  const worst = worstWheel(tpms);
+  const bar = worst ? tpms[worst].pressureBar : undefined;
+  const lvl = levelOf(bar);
+  const warn = lvl === 'low' || lvl === 'high';
+  const color = warn ? colors.warning : colors.text;
+  const status =
+    !worst ? 'Нет данных TPMS' : warn ? `${NAME[worst]} — ${lvl === 'low' ? 'низкое' : 'высокое'}` : 'Все шины в норме';
 
   return (
-    <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-      <ScreenHeader title="Шины" subtitle="TPMS · давление и температура" right={<UnitSwitch unit={unit} onChange={changeUnit} />} />
-      <TireBay wheels={wheels} unit={unit} />
-      {banner && <WarningBanner title={banner.title} text={banner.text} />}
-      <View style={styles.avgRow}>
-        <AvgTile label="Перед, среднее" bar={frontAvg} unit={unit} />
-        <AvgTile label="Зад, среднее" bar={rearAvg} unit={unit} />
+    <Screen dash>
+      <DashHeader {...link} />
+      <BigNumber
+        value={fmtP(bar, unit)}
+        unit={unit}
+        color={bar === undefined ? undefined : color}
+        a11y={worst ? `${NAME[worst]}: ${fmtP(bar, unit)} ${unit === 'bar' ? 'бар' : 'пси'}` : 'Давление в шинах: нет данных'}
+      />
+      <SubLine left={status} leftColor={warn ? colors.warningText : undefined} right={<UnitSwitch unit={unit} onChange={changeUnit} />} />
+      <Bar
+        pct={bar !== undefined ? scalePos(bar) : undefined}
+        color={color}
+        zone={[scalePos(LIMITS.tpms.lowBar), scalePos(LIMITS.tpms.highBar)]}
+        marker
+        a11y={`Давление ${fmtP(bar, unit)}, норма ${fmtP(LIMITS.tpms.lowBar, unit)}–${fmtP(LIMITS.tpms.highBar, unit)}`}
+      />
+      <View style={styles.marks} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+        <View style={[styles.markWrap, { left: `${scalePos(LIMITS.tpms.lowBar) * 100}%` }]}>
+          <Text style={[styles.mark, num]}>{fmtP(LIMITS.tpms.lowBar, unit)}</Text>
+        </View>
+        <View style={[styles.markWrap, { left: `${scalePos(LIMITS.tpms.highBar) * 100}%` }]}>
+          <Text style={[styles.mark, num]}>{fmtP(LIMITS.tpms.highBar, unit)}</Text>
+        </View>
       </View>
-    </ScrollView>
+      <TopView tpms={tpms} unit={unit} />
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  content: { paddingHorizontal: space.screen, paddingBottom: 24 },
-
-  segment: { flexDirection: 'row', padding: 3, borderRadius: 14, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border },
-  segBtn: { height: 32, minWidth: 48, paddingHorizontal: 12, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
+  segment: { flexDirection: 'row', padding: 3, borderRadius: 16, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border },
+  segBtn: { height: 30, minWidth: 44, paddingHorizontal: 10, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
   segText: { fontSize: 13 },
 
-  bay: {
-    height: BAY_H,
-    marginTop: 8,
-    borderRadius: 28,
-    backgroundColor: colors.tireBay,
-    borderWidth: 1,
-    borderColor: colors.tireBayBorder,
-    overflow: 'hidden',
-  },
-  tile: {
-    position: 'absolute',
-    width: TILE.w,
-    height: TILE.h,
-    borderRadius: 18,
-    backgroundColor: colors.tile,
-    borderWidth: 1,
-    borderColor: colors.tileBorder,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 2,
-  },
-  tileWarn: { backgroundColor: colors.warningTileBg, borderWidth: 1.5, borderColor: colors.warning },
-  tileLabel: { fontSize: 11, fontWeight: '700', letterSpacing: 1, color: colors.textMuted },
-  tileValue: { fontSize: 26, lineHeight: 28, fontWeight: '800', color: colors.text },
-  tileSub: { fontSize: 12, color: colors.textMuted },
+  marks: { marginTop: -6, marginHorizontal: 8, height: 14 },
+  markWrap: { position: 'absolute', width: 60, marginLeft: -30, alignItems: 'center' },
+  mark: { fontSize: 11, fontWeight: '600', color: colors.textMuted },
 
-  banner: {
-    marginTop: space.gap,
-    flexDirection: 'row',
-    gap: 12,
-    alignItems: 'flex-start',
-    paddingVertical: 14,
-    paddingHorizontal: 16,
-    borderRadius: 20,
-    backgroundColor: colors.warningBg,
-    borderWidth: 1,
-    borderColor: colors.warningBorder,
-  },
-  bannerTitle: { fontSize: 14, lineHeight: 18, fontWeight: '700', color: colors.warningText },
-  bannerText: { fontSize: 13, lineHeight: 18, color: colors.textSecondary },
-
-  avgRow: { marginTop: space.gap, flexDirection: 'row', gap: space.gap },
-  avg: { flex: 1, paddingVertical: 14, paddingHorizontal: 16, borderRadius: 20, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, gap: 4 },
-  avgLabel: { fontSize: 12, fontWeight: '600', color: colors.textMuted },
-  avgValue: { fontSize: 20, fontWeight: '800', color: colors.text },
-  avgUnit: { fontSize: 12, fontWeight: '600', color: colors.textMuted },
+  art: { marginTop: 'auto', zIndex: -1 },
+  dot: { position: 'absolute', width: 10, height: 10, borderRadius: 5 },
+  labelWrap: { position: 'absolute', width: 120, alignItems: 'center' },
+  wheelShort: { fontSize: 11, fontWeight: '700', color: colors.textMuted },
+  wheelVal: { fontSize: 15, fontWeight: '700' },
 });

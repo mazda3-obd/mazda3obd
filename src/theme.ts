@@ -17,16 +17,18 @@ export const colors = {
   text: '#F2F2F4',
   textSecondary: '#C9C9CF',
   textMuted: '#8E8E96',
+  /** Второстепенные цифры и «—» без данных. */
+  textDim: '#5E5E66',
   accent: '#C8102E',
   accentText: '#FF4D5E',
   accentSoft: '#FF6B7A',
   accentSoftBg: 'rgba(226,59,78,0.14)',
   accentSoftBorder: '#3A2228',
   warning: '#F5A524',
-  /** Зелёный статус (MIL не горит, монитор пройден) — системный зелёный Apple. */
-  ok: '#30D158',
-  okBg: 'rgba(48,209,88,0.10)',
-  okBorder: 'rgba(48,209,88,0.35)',
+  /** Зелёный статус: уровень топлива, напряжение в норме, монитор пройден. */
+  ok: '#8BE36F',
+  okBg: 'rgba(139,227,111,0.10)',
+  okBorder: 'rgba(139,227,111,0.35)',
   warningText: '#F5C46B',
   warningBg: 'rgba(245,165,36,0.10)',
   warningBorder: 'rgba(245,165,36,0.35)',
@@ -34,10 +36,22 @@ export const colors = {
   warningTileSub: '#C9B48F',
   neutralBar: '#E4E4E8',
   offline: '#5A5A63',
+  /** Плавающие капсулы (таб-бар, переключатель разделов) — поверх blur 20. */
+  glass: 'rgba(20,20,23,0.88)',
+  /** Фон шторки журнала. */
+  sheet: '#111114',
+  /** Зона нормы на шкалах. */
+  normZone: '#3A3A42',
   white: '#FFFFFF',
 };
 
-export const space = { screen: 16, gap: 12 };
+export const space = { screen: 16, gap: 12, /** Поля контента: экран 16 + 8. */ content: 24 };
+
+/** Шрифт интерфейса (подключён в public/index.html), системный — запасной. */
+export const FONT = 'Manrope, -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif';
+
+/** Нижняя панель: высота капсулы, зазор до переключателя разделов «Приборки». */
+export const NAV = { tabH: 72, dashH: 48, gap: 10 };
 
 /** Моноширинные цифры — значения не «прыгают» при обновлении. */
 export const num: TextStyle = { fontVariant: ['tabular-nums'] };

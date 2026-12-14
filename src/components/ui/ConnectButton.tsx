@@ -1,5 +1,5 @@
 import React from 'react';
-import { colors } from '../../theme';
+import { colors, FONT } from '../../theme';
 
 export interface ConnectButtonProps {
   label: string;
@@ -18,15 +18,15 @@ export function ConnectButton({ label, variant, onPress }: ConnectButtonProps) {
       type="button"
       onClick={() => onPress()}
       style={{
-        height: 44,
+        height: 36,
         minWidth: 44,
-        padding: '0 16px',
-        borderRadius: 14,
+        padding: '0 12px',
+        borderRadius: 18,
         border: 0,
-        background: variant === 'primary' ? colors.accent : colors.track,
+        background: variant === 'primary' ? colors.accent : colors.cardInner,
         color: colors.white,
-        fontFamily: '-apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif',
-        fontSize: 14,
+        fontFamily: FONT,
+        fontSize: 13,
         fontWeight: 700,
         cursor: 'pointer',
         flexShrink: 0,

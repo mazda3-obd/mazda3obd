@@ -1,9 +1,8 @@
 import React, { useState } from 'react';
-import { FlatList, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Button } from '../components/ui/Button';
-import { Card } from '../components/ui/Card';
 import { Icon } from '../components/ui/Icon';
-import { ScreenHeader } from '../components/ui/ScreenHeader';
+import { BigNumber, Capsule, Panel, Screen, SectionTitle, SubLine, Tile, Tiles, TopBar } from '../components/ui/Screen';
 import {
   ItemDraft,
   MaintenanceItem,
@@ -14,7 +13,7 @@ import {
   toIsoDate,
   useMaintenanceStore,
 } from '../store/maintenanceStore';
-import { colors, num, sectionTitle, space } from '../theme';
+import { colors, num, space } from '../theme';
 import { applyBackup, backupFilename, buildBackup, describeBackup, parseBackup, pickTextFile } from '../utils/backup';
 import { confirmAction } from '../utils/confirm';
 import { shareTextFile } from '../utils/shareFile';
@@ -56,10 +55,10 @@ const LEVEL_COLOR: Record<ServiceLevel, string> = {
   unknown: colors.offline,
 };
 
-const SOURCE: Record<OdometerSource, { badge: string; hint: string; color: string }> = {
-  obd: { badge: 'OBD', hint: 'Читается из блока двигателя (PID 01A6)', color: colors.ok },
-  manual: { badge: 'Вручную', hint: 'Введён вручную, дальше прибавляются поездки', color: colors.warning },
-  trips: { badge: 'По поездкам', hint: 'Последнее значение + поездки из журнала', color: colors.textSecondary },
+const SOURCE: Record<OdometerSource, { line: string; hint: string }> = {
+  obd: { line: 'Пробег по адаптеру', hint: 'Читается из блока двигателя (PID 01A6)' },
+  manual: { line: 'Пробег введён вручную', hint: 'Дальше к нему прибавляются поездки' },
+  trips: { line: 'Пробег по поездкам', hint: 'Последнее значение + поездки из журнала' },
 };
 
 // ───────────── Общие элементы окон ─────────────
@@ -158,37 +157,26 @@ function OdometerModal({ visible, onClose }: { visible: boolean; onClose: () => 
   );
 }
 
-function OdometerCard({ onEdit }: { onEdit: () => void }) {
+/** Главная цифра «Ухода»: текущий пробег, источник и кнопка «Указать». */
+function OdometerHero({ onEdit }: { onEdit: () => void }) {
   const km = useMaintenanceStore((s) => s.currentOdometerKm);
   const source = useMaintenanceStore((s) => s.odometerSource);
   const at = useMaintenanceStore((s) => s.odometerUpdatedAt);
   const src = source ? SOURCE[source] : undefined;
   const when = at ? new Date(at) : undefined;
   return (
-    <Card style={styles.odoCard}>
-      <View style={styles.odoTop}>
-        <Text style={sectionTitle}>Пробег</Text>
-        {src ? (
-          <View style={[styles.badge, { borderColor: src.color }]}>
-            <Text style={[styles.badgeText, { color: src.color }]}>{src.badge}</Text>
-          </View>
-        ) : null}
-      </View>
-      <View style={styles.odoRow}>
-        <View style={styles.baseline}>
-          <Text style={[styles.odoValue, num]} accessibilityLabel={km !== null ? `Пробег ${fmtKm(km)} километров` : 'Пробег не указан'}>
-            {km !== null ? fmtKm(km) : '—'}
-          </Text>
-          <Text style={styles.odoUnit}>км</Text>
-        </View>
-        <Button label={km !== null ? 'Изменить' : 'Указать'} icon="pencil" small onPress={onEdit} a11y="Изменить пробег вручную" />
-      </View>
+    <>
+      <BigNumber value={km !== null ? fmtKm(km) : '—'} unit="км" a11y={km !== null ? `Пробег ${fmtKm(km)} километров` : 'Пробег не указан'} />
+      <SubLine
+        left={km === null ? 'Пробег не указан' : src?.line ?? 'Пробег'}
+        right={<Capsule label={km !== null ? 'Изменить' : 'Указать'} icon="pencil" onPress={onEdit} a11y="Указать пробег вручную" />}
+      />
       <Text style={styles.odoHint}>
         {src
           ? `${src.hint}${when ? ` · ${when.toLocaleDateString('ru-RU')} ${when.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}` : ''}`
           : 'Подключите адаптер или введите пробег вручную'}
       </Text>
-    </Card>
+    </>
   );
 }
 
@@ -338,28 +326,30 @@ function ItemCard({ item, odo, onService, onEdit }: { item: MaintenanceItem; odo
   const st = serviceStatus(item, odo);
   const color = LEVEL_COLOR[st.level];
   const fill = Math.min(1, st.progress);
+  const known = item.lastServiceKm !== null;
 
   let remainText: string;
-  if (item.lastServiceKm === null) remainText = 'Укажите пробег последней замены';
+  if (!known) remainText = 'Укажите пробег последней замены';
   else if (st.remainingKm === null) remainText = 'Укажите текущий пробег';
   else if (st.remainingKm >= 0) remainText = `Осталось ${fmtKm(st.remainingKm)} км`;
   else remainText = `Перепробег ${fmtKm(-st.remainingKm)} км`;
+  if (st.dueDate) remainText += st.overdueByTime ? ` · срок истёк ${fmtDate(st.dueDate)}` : ` · до ${fmtDate(st.dueDate)}`;
 
   return (
-    <Card radius={22} style={styles.itemCard}>
+    <Panel style={{ gap: 10 }}>
       <View style={styles.itemHead}>
-        <View style={{ flex: 1, gap: 3 }}>
-          <Text style={styles.itemTitle}>{item.title}</Text>
+        <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+          <Text style={styles.itemTitle} accessibilityRole="header">{item.title}</Text>
           {item.specification ? <Text style={styles.itemSpec}>{item.specification}</Text> : null}
         </View>
-        <Pressable onPress={onEdit} hitSlop={8} style={styles.iconBtn} accessibilityRole="button" accessibilityLabel={`Изменить или удалить: ${item.title}`}>
-          <Icon name="pencil" size={18} color={colors.textMuted} />
+        <Pressable onPress={onEdit} hitSlop={4} style={styles.iconBtn} accessibilityRole="button" accessibilityLabel={`Изменить: ${item.title}`}>
+          <Icon name="pencil" size={16} color={colors.textSecondary} />
         </Pressable>
       </View>
 
       <View style={styles.kmRow}>
-        <Text style={[styles.kmText, num]}>
-          {item.lastServiceKm !== null ? fmtKm(item.lastServiceKm) : '—'} → {st.nextKm !== null ? fmtKm(st.nextKm) : '—'} км
+        <Text style={[styles.kmText, num, !known && { color: colors.textDim }]}>
+          {known ? fmtKm(item.lastServiceKm!) : '—'} → {st.nextKm !== null ? fmtKm(st.nextKm) : '—'} км
         </Text>
         <Text style={styles.intervalText}>
           каждые {fmtKm(item.intervalKm)} км{item.intervalMonths ? ` / ${item.intervalMonths} мес` : ''}
@@ -372,35 +362,35 @@ function ItemCard({ item, odo, onService, onEdit }: { item: MaintenanceItem; odo
         accessibilityValue={{ min: 0, max: 100, now: Math.round(st.progress * 100) }}
         accessibilityLabel={`${item.title}: использовано ${Math.round(st.progress * 100)} процентов интервала`}
       >
-        <View style={[styles.fill, { width: `${fill * 100}%`, backgroundColor: color }]} />
-      </View>
-
-      <View style={styles.remainRow}>
-        <Text style={[styles.remain, num, { color: st.level === 'unknown' ? colors.textMuted : color }]}>{remainText}</Text>
-        {st.dueDate ? (
-          <Text style={[styles.dueDate, num, st.overdueByTime && { color: colors.accentText }]}>
-            {st.overdueByTime ? 'срок истёк ' : 'до '}
-            {fmtDate(st.dueDate)}
-          </Text>
-        ) : null}
+        <View style={[styles.fill, { width: `${fill * 100}%`, backgroundColor: st.level === 'due' ? colors.accent : color }]} />
       </View>
 
       <View style={styles.itemFoot}>
-        <Button label="Заменил" icon="check" small variant={st.level === 'due' ? 'primary' : 'secondary'} onPress={onService} a11y={`Заменил: ${item.title}`} />
-        {item.lastServiceDate || item.history.length ? (
-          <Pressable onPress={() => setOpen((v) => !v)} style={styles.histToggle} accessibilityRole="button" accessibilityState={{ expanded: open }}>
-            <Text style={styles.histToggleText}>
-              {item.lastServiceDate ? `Замена ${fmtDate(item.lastServiceDate)}` : 'История'}
-              {item.history.length ? ` · ещё ${item.history.length}` : ''}
-            </Text>
-            {item.history.length || item.lastNote ? (
-              <View style={{ transform: [{ rotate: open ? '180deg' : '0deg' }] }}>
-                <Icon name="chevron" size={16} color={colors.textMuted} />
-              </View>
-            ) : null}
-          </Pressable>
-        ) : null}
+        <Text style={[styles.remain, num, { color: st.level === 'unknown' ? colors.textMuted : color }]}>{remainText}</Text>
+        <Pressable
+          onPress={onService}
+          accessibilityRole="button"
+          accessibilityLabel={`Заменил: ${item.title}`}
+          style={({ pressed }) => [styles.doneBtn, st.level === 'due' && styles.doneBtnDue, pressed && { opacity: 0.75 }]}
+        >
+          <Icon name="check" size={16} color={st.level === 'due' ? colors.white : colors.text} strokeWidth={2.2} />
+          <Text style={[styles.doneText, st.level === 'due' && { color: colors.white }]}>Заменил</Text>
+        </Pressable>
       </View>
+
+      {item.lastServiceDate || item.history.length ? (
+        <Pressable onPress={() => setOpen((v) => !v)} style={styles.histToggle} accessibilityRole="button" accessibilityState={{ expanded: open }}>
+          <Text style={styles.histToggleText}>
+            {item.lastServiceDate ? `Замена ${fmtDate(item.lastServiceDate)}` : 'История'}
+            {item.history.length ? ` · ещё ${item.history.length}` : ''}
+          </Text>
+          {item.history.length || item.lastNote ? (
+            <View style={{ transform: [{ rotate: open ? '180deg' : '0deg' }] }}>
+              <Icon name="chevron" size={16} color={colors.textMuted} />
+            </View>
+          ) : null}
+        </Pressable>
+      ) : null}
 
       {open ? (
         <View style={styles.history}>
@@ -416,7 +406,7 @@ function ItemCard({ item, odo, onService, onEdit }: { item: MaintenanceItem; odo
           ))}
         </View>
       ) : null}
-    </Card>
+    </Panel>
   );
 }
 
@@ -456,18 +446,18 @@ function BackupCard() {
   };
 
   return (
-    <Card style={styles.backupCard}>
-      <Text style={sectionTitle} accessibilityRole="header">Резервная копия</Text>
-      <Text style={styles.help}>
+    <Panel>
+      <SectionTitle>Резервная копия</SectionTitle>
+      <Text style={styles.backupText}>
         Уход, история замен и журнал поездок хранятся только в этом браузере. Сохраните копию в файл (например, в «Файлы» или iCloud), чтобы
         не потерять их при очистке браузера или смене телефона.
       </Text>
       <View style={styles.sheetButtons}>
-        <Button label="Экспорт" icon="share" onPress={() => void exportFile()} style={{ flex: 1 }} a11y="Экспорт данных в файл" />
-        <Button label="Импорт" icon="download" onPress={importFile} style={{ flex: 1 }} a11y="Импорт данных из файла" />
+        <Button label="Экспорт" onPress={() => void exportFile()} style={styles.roundBtn} a11y="Экспорт данных в файл" />
+        <Button label="Импорт" onPress={importFile} style={styles.roundBtn} a11y="Импорт данных из файла" />
       </View>
       {msg ? <Text style={[styles.help, { color: msg.error ? colors.accentText : colors.ok, fontWeight: '600' }]}>{msg.text}</Text> : null}
-    </Card>
+    </Panel>
   );
 }
 
@@ -481,38 +471,41 @@ export function MaintenanceScreen() {
   const [serviceFor, setServiceFor] = useState<MaintenanceItem | null>(null);
   const [editTarget, setEditTarget] = useState<EditTarget>(null);
 
-  const header = (
-    <View style={{ gap: space.gap, paddingBottom: space.gap }}>
-      <ScreenHeader
-        title="Уход"
-        subtitle="Замены по пробегу"
-        right={<Button label="Добавить расходник" icon="plus" small onPress={() => setEditTarget({ mode: 'add' })} />}
-      />
-      <OdometerCard onEdit={() => setOdoOpen(true)} />
-    </View>
-  );
+  const statuses = items.map((i) => serviceStatus(i, odo));
+  const ahead = statuses.map((st) => st.remainingKm).filter((r): r is number => r !== null && r >= 0);
+  const nearest = ahead.length ? Math.min(...ahead) : undefined;
+  const overdue = statuses.filter((st) => st.level === 'due').length;
+  const anyKnown = statuses.some((st) => st.level !== 'unknown');
 
   return (
     <>
-      <FlatList
-        data={items}
-        keyExtractor={(i) => i.id}
-        renderItem={({ item }) => (
-          <ItemCard item={item} odo={odo} onService={() => setServiceFor(item)} onEdit={() => setEditTarget({ mode: 'edit', item })} />
+      <Screen>
+        <TopBar title="Уход" right={<Capsule label="Расходник" icon="plus" onPress={() => setEditTarget({ mode: 'add' })} a11y="Добавить расходник" />} />
+        <OdometerHero onEdit={() => setOdoOpen(true)} />
+        <Tiles>
+          <Tile label="Расходников" value={String(items.length)} />
+          <Tile label="Ближайшая" value={nearest !== undefined ? fmtKm(nearest) : undefined} unit="км" a11y={nearest !== undefined ? `Ближайшая замена через ${fmtKm(nearest)} километров` : 'Ближайшая замена: нет данных'} />
+          <Tile
+            label="Просрочено"
+            value={anyKnown ? String(overdue) : undefined}
+            color={overdue > 0 ? colors.warning : undefined}
+          />
+        </Tiles>
+        <SectionTitle style={{ marginTop: 12, marginHorizontal: 8 }}>Замены по пробегу</SectionTitle>
+        {items.length === 0 ? (
+          <Panel>
+            <Text style={styles.backupText}>Карточек нет. Добавьте расходник или верните стандартный список для Mazda 3 2.5 AWD.</Text>
+            <Button label="Стандартный список" onPress={restorePreset} small style={{ alignSelf: 'flex-start', borderRadius: 18 }} />
+          </Panel>
+        ) : (
+          items.map((item) => (
+            <ItemCard key={item.id} item={item} odo={odo} onService={() => setServiceFor(item)} onEdit={() => setEditTarget({ mode: 'edit', item })} />
+          ))
         )}
-        ItemSeparatorComponent={() => <View style={{ height: space.gap }} />}
-        ListHeaderComponent={header}
-        ListFooterComponent={<View style={{ paddingTop: space.gap }}><BackupCard /></View>}
-        ListEmptyComponent={
-          <View style={{ gap: 12, alignItems: 'flex-start' }}>
-            <Text style={styles.help}>Карточек нет. Добавьте расходник или верните стандартный список для Mazda 3 2.5 AWD.</Text>
-            <Button label="Стандартный список" onPress={restorePreset} small />
-          </View>
-        }
-        contentContainerStyle={styles.content}
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
-      />
+        <View style={{ marginTop: 4 }}>
+          <BackupCard />
+        </View>
+      </Screen>
       <OdometerModal visible={odoOpen} onClose={() => setOdoOpen(false)} />
       <ServiceModal item={serviceFor} onClose={() => setServiceFor(null)} />
       <ItemModal target={editTarget} onClose={() => setEditTarget(null)} />
@@ -521,34 +514,44 @@ export function MaintenanceScreen() {
 }
 
 const styles = StyleSheet.create({
-  content: { paddingHorizontal: space.screen, paddingBottom: 24 },
-  baseline: { flexDirection: 'row', alignItems: 'baseline', gap: 6 },
+  odoHint: { marginHorizontal: 8, fontSize: 13, lineHeight: 18, color: colors.textMuted },
+  backupText: { fontSize: 14, lineHeight: 20, color: colors.textSecondary },
+  roundBtn: { flex: 1, height: 44, borderRadius: 22, backgroundColor: colors.cardInner, borderWidth: 1, borderColor: colors.borderStrong },
 
-  odoCard: { gap: 8 },
-  backupCard: { gap: 10 },
-  odoTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  odoRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
-  odoValue: { fontSize: 38, lineHeight: 44, fontWeight: '800', color: colors.text, letterSpacing: -0.6 },
-  odoUnit: { fontSize: 15, fontWeight: '700', color: colors.textMuted },
-  odoHint: { fontSize: 12, lineHeight: 16, color: colors.textMuted },
-  badge: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 9, paddingVertical: 3 },
-  badgeText: { fontSize: 11, fontWeight: '800', letterSpacing: 0.4 },
-
-  itemCard: { paddingVertical: 14, paddingHorizontal: 16, gap: 10 },
-  itemHead: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
-  itemTitle: { fontSize: 16, fontWeight: '800', color: colors.text },
-  itemSpec: { fontSize: 12, lineHeight: 16, fontWeight: '500', color: colors.textSecondary },
-  iconBtn: { width: 36, height: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.track },
+  itemHead: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 },
+  itemTitle: { fontSize: 16, lineHeight: 21, fontWeight: '700', color: colors.text },
+  itemSpec: { fontSize: 12, lineHeight: 16, color: colors.textMuted },
+  iconBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    backgroundColor: colors.cardInner,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   kmRow: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' },
   kmText: { fontSize: 15, fontWeight: '700', color: colors.text },
-  intervalText: { fontSize: 11, fontWeight: '600', color: colors.textMuted },
-  track: { height: 8, borderRadius: 4, backgroundColor: colors.track, overflow: 'hidden' },
-  fill: { height: '100%', borderRadius: 4 },
-  remainRow: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 },
-  remain: { fontSize: 14, fontWeight: '800', flexShrink: 1 },
-  dueDate: { fontSize: 12, fontWeight: '600', color: colors.textMuted },
-  itemFoot: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 2 },
-  histToggle: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 36, flexShrink: 1 },
+  intervalText: { fontSize: 12, color: colors.textMuted },
+  track: { height: 4, borderRadius: 2, backgroundColor: colors.track, overflow: 'hidden' },
+  fill: { height: '100%', borderRadius: 2 },
+  itemFoot: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  remain: { fontSize: 13, lineHeight: 18, flexShrink: 1 },
+  doneBtn: {
+    height: 36,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    backgroundColor: colors.cardInner,
+  },
+  doneBtnDue: { backgroundColor: colors.accent, borderColor: colors.accent },
+  doneText: { fontSize: 13, fontWeight: '700', color: colors.text },
+  histToggle: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 28, alignSelf: 'flex-start' },
   histToggleText: { fontSize: 12, fontWeight: '600', color: colors.textMuted },
   history: { gap: 8, paddingTop: 10, borderTopWidth: 1, borderTopColor: colors.border },
   histNote: { fontSize: 12, color: colors.textSecondary },

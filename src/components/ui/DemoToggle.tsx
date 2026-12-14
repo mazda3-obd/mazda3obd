@@ -2,7 +2,7 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { colors } from '../../theme';
 
-/** Капсула «Демо» с тумблером 40×24 (вкл. — accent). */
+/** Капсула «Демо» 44 pt с тумблером 40×24 (вкл. — accent). */
 export function DemoToggle({ value, onChange }: { value: boolean; onChange: (v: boolean) => void }) {
   return (
     <Pressable
@@ -23,16 +23,16 @@ export function DemoToggle({ value, onChange }: { value: boolean; onChange: (v: 
 
 const styles = StyleSheet.create({
   capsule: {
-    height: 36,
+    height: 44,
     minWidth: 44,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
     paddingLeft: 12,
     paddingRight: 6,
-    borderRadius: 18,
+    borderRadius: 22,
     borderWidth: 1,
-    borderColor: colors.borderStrong,
+    borderColor: colors.border,
     backgroundColor: colors.card,
   },
   label: { fontSize: 13, fontWeight: '600', color: colors.textSecondary },

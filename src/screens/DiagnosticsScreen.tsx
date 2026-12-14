@@ -1,13 +1,13 @@
 import React, { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SensorLogCard } from '../components/SensorLogCard';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { Icon } from '../components/ui/Icon';
-import { ScreenHeader } from '../components/ui/ScreenHeader';
+import { Bar, BigNumber, Capsule, Panel, Screen, SubLine, Tile, Tiles, TopBar } from '../components/ui/Screen';
 import { clearDtc, DTC_KIND_LABEL, DtcEntry, DtcKind, dtcSearchUrl, DtcScanResult, ecuName, ModuleStatus, scanDtc } from '../services/dtcService';
 import { ObdTransport } from '../services/transport';
-import { colors, fmt, num, sectionTitle, space } from '../theme';
+import { colors, fmt, num, sectionTitle } from '../theme';
 import { confirmAction } from '../utils/confirm';
 import { openUrl } from '../utils/shareFile';
 
@@ -34,29 +34,18 @@ const hhmm = (ts: number) => {
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 };
 
-// ───────────── Статус MIL ─────────────
+// ───────────── Напряжение, Check Engine, сканирование ─────────────
 
-function milView(r?: DtcScanResult) {
-  if (!r) return { color: colors.offline, bg: colors.cardInner, border: colors.border, title: 'Не проверено', sub: 'Нажмите «Сканировать блоки»' };
-  if (r.milOn)
-    return { color: colors.accentText, bg: colors.accentSoftBg, border: colors.accentSoftBorder, title: 'Check Engine активен', sub: `Подтверждённых ошибок: ${r.storedCount}` };
-  const obdOther = r.dtcs.filter((d) => d.source === 'obd' && d.kind !== 'stored').length;
-  const udsActive = r.dtcs.filter((d) => d.source === 'uds' && d.kind !== 'history').length;
-  const udsHistory = r.dtcs.filter((d) => d.source === 'uds' && d.kind === 'history').length;
-  if (obdOther + udsActive > 0) {
-    const parts = [obdOther > 0 && `неподтверждённых: ${obdOther}`, udsActive > 0 && `в других блоках: ${udsActive}`].filter(Boolean);
-    return { color: colors.warning, bg: colors.warningBg, border: colors.warningBorder, title: 'Check Engine не горит', sub: `Есть коды — ${parts.join(', ')}` };
-  }
-  return {
-    color: colors.ok,
-    bg: colors.okBg,
-    border: colors.okBorder,
-    title: 'Ошибок нет',
-    sub: udsHistory > 0 ? `Check Engine не горит · в памяти блоков: ${udsHistory}` : 'Check Engine не горит',
-  };
+/** Шкала напряжения бортсети, V. */
+const VOLT_SCALE = { min: 11, max: 15 };
+
+function milState(r?: DtcScanResult) {
+  if (!r) return { text: '—', color: colors.textMuted };
+  if (r.milOn) return { text: 'горит', color: colors.accentText };
+  return { text: 'не горит', color: colors.ok };
 }
 
-function StatusCard({
+function ScanHero({
   r,
   voltage,
   scanning,
@@ -71,40 +60,56 @@ function StatusCard({
   onScan: () => void;
   linkReady: boolean;
 }) {
-  const v = milView(r);
   const volts = r?.voltage ?? voltage;
+  const mil = milState(r);
+  const mons = r?.monitors ?? [];
+  /** Ответившие блоки: OBD-II (двигатель, АКПП) + UDS. */
+  const answered = r ? r.ecus.length + r.modules.filter((m) => m.responded).length : undefined;
+  const active = r ? r.dtcs.filter((d) => d.kind !== 'history').length : undefined;
   return (
-    <Card style={{ gap: 14 }}>
-      <View style={styles.rowBetween}>
-        <Text style={sectionTitle} accessibilityRole="header">Check Engine (MIL)</Text>
-        {r ? <Text style={[styles.muted, num]}>{r.demo ? 'Демо · ' : ''}{hhmm(r.at)}</Text> : null}
-      </View>
-      <View style={[styles.mil, { backgroundColor: v.bg, borderColor: v.border }]} accessible accessibilityLabel={`${v.title}. ${v.sub}`}>
-        <View style={[styles.milIcon, { borderColor: v.color }]}>
-          <Icon name="engine" size={26} color={v.color} />
-        </View>
-        <View style={{ flex: 1, gap: 2 }}>
-          <Text style={[styles.milTitle, { color: v.color }]}>{v.title}</Text>
-          <Text style={styles.milSub}>{v.sub}</Text>
-        </View>
-      </View>
-      <View style={styles.rowBetween}>
-        <View accessible accessibilityLabel={`Напряжение бортовой сети ${fmt(volts, 1)} вольт`} style={{ gap: 2 }}>
-          <Text style={styles.muted}>Бортовая сеть</Text>
-          <View style={styles.baseline}>
-            <Icon name="bolt" size={14} color={colors.textMuted} />
-            <Text style={[styles.volt, num]}>{fmt(volts, 1)}</Text>
-            <Text style={styles.unit}>V</Text>
+    <>
+      <BigNumber value={fmt(volts, 1)} unit="V" a11y={`Напряжение бортовой сети ${fmt(volts, 1)} вольт`} />
+      <SubLine
+        left="Бортовая сеть"
+        right={
+          <View style={styles.milRow} accessible accessibilityLabel={`Check Engine: ${r ? mil.text : 'не проверено'}`}>
+            <Icon name="engine" size={16} color={r ? mil.color : colors.textMuted} />
+            <Text style={styles.milText}>
+              Check Engine · <Text style={{ color: mil.color }}>{mil.text}</Text>
+            </Text>
           </View>
-        </View>
-        <Button label={scanning ? 'Сканирование…' : 'Сканировать блоки'} variant="primary" icon="search" busy={scanning} disabled={!linkReady} onPress={onScan} />
-      </View>
+        }
+      />
+      <Bar
+        pct={volts !== undefined ? (volts - VOLT_SCALE.min) / (VOLT_SCALE.max - VOLT_SCALE.min) : undefined}
+        color={colors.ok}
+        a11y={`Напряжение ${fmt(volts, 1)} вольта`}
+      />
+      <Pressable
+        onPress={onScan}
+        disabled={!linkReady || scanning}
+        accessibilityRole="button"
+        accessibilityState={{ disabled: !linkReady, busy: scanning }}
+        style={({ pressed }) => [styles.scanBtn, pressed && { opacity: 0.85 }, (!linkReady || scanning) && { opacity: scanning ? 0.85 : 0.5 }]}
+      >
+        {scanning ? <ActivityIndicator color={colors.white} /> : <Icon name="search" size={18} color={colors.white} strokeWidth={2.4} />}
+        <Text style={styles.scanText}>{scanning ? 'Сканирование…' : 'Сканировать блоки'}</Text>
+      </Pressable>
       {scanning && progress ? (
-        <Text style={styles.muted} accessibilityLiveRegion="polite">Опрос: {progress}…</Text>
-      ) : r && r.ecus.length > 0 ? (
-        <Text style={styles.muted}>OBD-II ответили: {r.ecus.map(ecuName).join(', ')}</Text>
+        <Text style={[styles.muted, styles.inset]} accessibilityLiveRegion="polite">Опрос: {progress}…</Text>
+      ) : r ? (
+        <Text style={[styles.muted, styles.inset]}>
+          {r.demo ? 'Демо · ' : ''}
+          {hhmm(r.at)}
+          {r.ecus.length > 0 ? ` · OBD-II ответили: ${r.ecus.map(ecuName).join(', ')}` : ''}
+        </Text>
       ) : null}
-    </Card>
+      <Tiles>
+        <Tile label="Ошибки" value={active !== undefined ? String(active) : undefined} color={active ? (r?.milOn ? colors.accentText : colors.warning) : undefined} />
+        <Tile label="Мониторы" value={r && mons.length ? `${mons.filter((m) => m.complete).length}/${mons.length}` : undefined} />
+        <Tile label="Блоки" value={answered !== undefined ? String(answered) : undefined} />
+      </Tiles>
+    </>
   );
 }
 
@@ -151,7 +156,7 @@ function DtcList({ r }: { r?: DtcScanResult }) {
         {r ? <Text style={[styles.muted, num]}>{list.length}</Text> : null}
       </View>
       {!r ? (
-        <Text style={styles.muted}>Сканирование ещё не выполнялось.</Text>
+        <Text style={styles.empty}>Сканирование ещё не выполнялось.</Text>
       ) : list.length === 0 ? (
         <View style={styles.okRow}>
           <Icon name="check" size={20} color={colors.ok} />
@@ -234,7 +239,7 @@ function Readiness({ r }: { r?: DtcScanResult }) {
       </Pressable>
       {open &&
         (!r ? (
-          <Text style={styles.muted}>Статусы появятся после сканирования.</Text>
+          <Text style={styles.empty}>Статусы появятся после сканирования.</Text>
         ) : (
           <View style={{ gap: 2 }}>
             {mons.map((m) => (
@@ -307,64 +312,89 @@ export function DiagnosticsScreen({ runExclusive, linkReady, voltage }: Props) {
     );
 
   return (
-    <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-      <ScreenHeader title="Диагностика" subtitle="OBD-II · коды ошибок и готовность" />
-      <View style={{ gap: space.gap }}>
-        {!linkReady ? (
-          <View style={styles.hint}>
-            <Icon name="alert" size={18} color={colors.warningText} />
-            <Text style={styles.hintText}>Подключите адаптер на вкладке «Приборка» или включите Демо.</Text>
-          </View>
-        ) : null}
-        {error ? (
-          <View style={[styles.hint, { backgroundColor: colors.accentSoftBg, borderColor: colors.accentSoftBorder }]}>
-            <Icon name="warning" size={18} color={colors.accentSoft} />
-            <Text style={[styles.hintText, { color: colors.accentSoft }]}>{error}</Text>
-          </View>
-        ) : null}
-        {notice ? (
-          <View style={[styles.hint, { backgroundColor: colors.okBg, borderColor: colors.okBorder }]}>
-            <Icon name="check" size={18} color={colors.ok} />
-            <Text style={[styles.hintText, { color: colors.text }]}>{notice}</Text>
-          </View>
-        ) : null}
+    <Screen>
+      <TopBar title="Диагностика" right={<Capsule label="OBD-II" textStyle={{ color: colors.textSecondary }} />} />
+      <ScanHero r={result} voltage={voltage} scanning={busy === 'scan'} progress={progress} onScan={() => void scan()} linkReady={linkReady && !busy} />
+      {!linkReady ? (
+        <View style={styles.hint}>
+          <Icon name="alert" size={18} color={colors.warningText} />
+          <Text style={styles.hintText}>Подключите адаптер на вкладке «Приборка» или включите Демо.</Text>
+        </View>
+      ) : null}
+      {error ? (
+        <View style={[styles.hint, { backgroundColor: colors.accentSoftBg, borderColor: colors.accentSoftBorder }]}>
+          <Icon name="warning" size={18} color={colors.accentSoft} />
+          <Text style={[styles.hintText, { color: colors.accentSoft }]}>{error}</Text>
+        </View>
+      ) : null}
+      {notice ? (
+        <View style={[styles.hint, { backgroundColor: colors.okBg, borderColor: colors.okBorder }]}>
+          <Icon name="check" size={18} color={colors.ok} />
+          <Text style={[styles.hintText, { color: colors.text }]}>{notice}</Text>
+        </View>
+      ) : null}
 
-        <StatusCard r={result} voltage={voltage} scanning={!!busy} progress={progress} onScan={() => void scan()} linkReady={linkReady && !busy} />
-        <DtcList r={result} />
-        <ModulesCard r={result} />
-        <Readiness r={result} />
+      <View style={{ height: 8 }} />
+      <DtcList r={result} />
+      <Readiness r={result} />
+      <ModulesCard r={result} />
 
-        <Button
-          label={busy === 'clear' ? 'Сброс…' : 'Сбросить ошибки (Clear DTC)'}
-          variant="danger"
-          busy={busy === 'clear'}
-          disabled={!linkReady || !!busy}
+      <Panel>
+        <Pressable
           onPress={confirmClear}
-        />
+          disabled={!linkReady || !!busy}
+          accessibilityRole="button"
+          accessibilityState={{ disabled: !linkReady || !!busy, busy: busy === 'clear' }}
+          style={({ pressed }) => [styles.clearBtn, pressed && { opacity: 0.8 }, (!linkReady || !!busy) && { opacity: 0.55 }]}
+        >
+          {busy === 'clear' ? <ActivityIndicator size="small" color={colors.accentSoft} /> : null}
+          <Text style={styles.clearText}>{busy === 'clear' ? 'Сброс…' : 'Сбросить ошибки (Clear DTC)'}</Text>
+        </Pressable>
         <Text style={styles.foot}>
           Сброс (Mode 04) стирает коды, стоп-кадры и результаты мониторов. Если неисправность не устранена, Check Engine загорится снова. Постоянные
           (permanent) коды сбросом не удаляются — блок снимает их сам после успешной проверки. Коды ABS, AWD, кузова и других блоков
           (UDS) этой кнопкой не стираются.
         </Text>
+      </Panel>
 
-        <SensorLogCard runExclusive={runExclusive} linkReady={linkReady && !busy} />
-      </View>
-    </ScrollView>
+      <SensorLogCard runExclusive={runExclusive} linkReady={linkReady && !busy} />
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  content: { paddingHorizontal: space.screen, paddingBottom: 24 },
+  inset: { marginHorizontal: 8 },
+  empty: { fontSize: 14, lineHeight: 20, color: colors.textSecondary },
+  milRow: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 0 },
+  milText: { fontSize: 13, fontWeight: '600', color: colors.textMuted },
+  scanBtn: {
+    marginTop: 14,
+    marginHorizontal: 8,
+    height: 56,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+    borderRadius: 28,
+    backgroundColor: colors.accent,
+  },
+  scanText: { fontSize: 16, fontWeight: '700', color: colors.white },
+  clearBtn: {
+    height: 48,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: colors.accentSoftBorder,
+    backgroundColor: 'rgba(200,16,46,0.08)',
+  },
+  clearText: { fontSize: 15, fontWeight: '700', color: colors.accentSoft },
   rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   baseline: { flexDirection: 'row', alignItems: 'baseline', gap: 4 },
   muted: { fontSize: 12, lineHeight: 17, fontWeight: '500', color: colors.textMuted },
   unit: { fontSize: 12, fontWeight: '600', color: colors.textMuted },
-  volt: { fontSize: 22, fontWeight: '800', color: colors.text },
-
-  mil: { flexDirection: 'row', alignItems: 'center', gap: 14, padding: 14, borderRadius: 18, borderWidth: 1 },
-  milIcon: { width: 48, height: 48, borderRadius: 24, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
-  milTitle: { fontSize: 18, fontWeight: '800' },
-  milSub: { fontSize: 13, fontWeight: '500', color: colors.textSecondary },
 
   dtc: { gap: 6, padding: 14, borderRadius: 16, backgroundColor: colors.cardInner, borderWidth: 1, borderColor: colors.tileBorder },
   code: { fontSize: 22, fontWeight: '800', color: colors.text, letterSpacing: 0.5 },
@@ -382,7 +412,7 @@ const styles = StyleSheet.create({
   monRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 40, borderBottomWidth: 1, borderBottomColor: colors.border },
   monLabel: { fontSize: 14, fontWeight: '500', color: colors.text, flexShrink: 1 },
 
-  hint: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: 16, borderWidth: 1, borderColor: colors.warningBorder, backgroundColor: colors.warningBg },
+  hint: { marginHorizontal: 8, flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: 16, borderWidth: 1, borderColor: colors.warningBorder, backgroundColor: colors.warningBg },
   hintText: { flex: 1, fontSize: 13, lineHeight: 18, fontWeight: '500', color: colors.warningText },
-  foot: { fontSize: 12, lineHeight: 17, color: colors.textMuted },
+  foot: { fontSize: 12, lineHeight: 18, color: colors.textMuted },
 });

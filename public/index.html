@@ -19,6 +19,11 @@
     <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
     <link rel="icon" type="image/png" href="./favicon.png" />
 
+    <!-- Шрифт интерфейса Manrope; без сети — системный -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@200;300;400;500;600;700;800&display=swap" rel="stylesheet" />
+
     <style id="expo-reset">
       html,
       body {
@@ -37,6 +42,10 @@
         user-select: none;
         -webkit-text-size-adjust: 100%;
       }
+      /* Весь текст интерфейса — Manrope (react-native-web задаёт системный шрифт инлайном, поэтому !important) */
+      #root *, #root input, #root button {
+        font-family: Manrope, -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif !important;
+      }
       #root {
         display: flex;
         height: 100%;
@@ -47,7 +56,7 @@
         position: fixed;
         left: 12px;
         right: 12px;
-        bottom: calc(96px + env(safe-area-inset-bottom));
+        top: calc(12px + env(safe-area-inset-top));
         z-index: 10;
         padding: 12px 14px;
         border-radius: 16px;

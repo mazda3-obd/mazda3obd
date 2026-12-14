@@ -1,301 +1,132 @@
 import React from 'react';
-import { ActivityIndicator, Image, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { images } from '../assets/images';
-import { TripBanner } from '../components/TripBanner';
-import { Card } from '../components/ui/Card';
-import { ConnectButton } from '../components/ui/ConnectButton';
-import { DemoToggle } from '../components/ui/DemoToggle';
-import { Icon } from '../components/ui/Icon';
-import { LinkStatus } from '../hooks/useObd';
+import { DashHeader, LinkProps } from '../components/DashHeader';
+import { Bar, blur, BigNumber, Glow, Screen, SubLine, Tile, Tiles } from '../components/ui/Screen';
 import { ObdSnapshot } from '../services/obdPoller';
-import { colors, fmt, num, sectionTitle, space, UI_LIMITS } from '../theme';
+import { colors, fmt, num, UI_LIMITS } from '../theme';
 
-interface Props {
+interface Props extends LinkProps {
   snapshot: ObdSnapshot;
-  status: LinkStatus;
-  statusInfo?: string;
-  demo: boolean;
-  onDemoChange: (v: boolean) => void;
-  onConnect: () => void;
-  onDisconnect: () => void;
 }
 
-// ───────────── Шапка ─────────────
+/** Запас хода, км: литры в баке ÷ общий средний расход × 100. */
+export function rangeKm(fuel: ObdSnapshot['fuel']): number | undefined {
+  const l = fuel.levelL;
+  const avg = fuel.total.avgL100;
+  if (l === undefined || avg === undefined || !Number.isFinite(avg) || avg <= 0) return undefined;
+  return (l / avg) * 100;
+}
 
-function Header({ cycleMs, demo, onDemoChange }: { cycleMs?: number; demo: boolean; onDemoChange: (v: boolean) => void }) {
+function GearValue({ gear, tcc }: { gear?: string; tcc: boolean }) {
+  if (!gear) return <>—</>;
   return (
-    <View style={styles.header}>
-      <Image source={images.mazdaLogo} style={styles.logo} resizeMode="contain" accessibilityLabel="Mazda" />
-      <View style={{ flex: 1, gap: 2 }}>
-        <Text style={styles.brand} accessibilityRole="header">Mazda 3</Text>
-        <Text style={[styles.brandSub, num]}>AWD 2.5 · опрос {cycleMs !== undefined ? `${cycleMs} мс` : '—'}</Text>
-      </View>
-      <DemoToggle value={demo} onChange={onDemoChange} />
-    </View>
-  );
-}
-
-// ───────────── Герой с фото ─────────────
-
-function Hero({ voltage }: { voltage?: number }) {
-  return (
-    <View style={styles.hero}>
-      <View style={styles.heroImg}>
-        <Image source={images.carHero} style={styles.heroPic} resizeMode="contain" accessibilityLabel="Mazda 3 хэтчбек" />
-      </View>
-      <View style={styles.voltChip} accessible accessibilityLabel={`Напряжение бортовой сети ${fmt(voltage, 1)} вольт`}>
-        <Icon name="bolt" size={14} color={colors.textMuted} />
-        <Text style={[styles.voltText, num]}>{fmt(voltage, 1)} V</Text>
-      </View>
-    </View>
-  );
-}
-
-// ───────────── Подключение ─────────────
-
-function connectionView(status: LinkStatus, demo: boolean, info?: string) {
-  if (demo) return { dot: colors.warning, title: 'Демо-режим', sub: 'Данные симулируются', action: 'connect' as const };
-  switch (status) {
-    case 'connected':
-      return { dot: colors.text, title: 'Адаптер подключён', sub: 'vLinker FD+ · Bluetooth LE', action: 'disconnect' as const };
-    case 'scanning':
-      return { dot: colors.warning, title: 'Поиск адаптера…', sub: 'vLinker FD+ · Bluetooth LE', action: 'busy' as const };
-    case 'connecting':
-    case 'initializing':
-      return { dot: colors.warning, title: status === 'connecting' ? 'Подключение…' : 'Инициализация ELM327…', sub: 'vLinker FD+ · Bluetooth LE', action: 'busy' as const };
-    case 'error':
-    case 'disconnected':
-      return { dot: colors.accentText, title: status === 'error' ? 'Ошибка подключения' : 'Связь потеряна', sub: info ?? 'vLinker FD+ · Bluetooth LE', action: 'connect' as const };
-    default:
-      return { dot: colors.offline, title: 'Адаптер не подключён', sub: 'vLinker FD+ · Bluetooth LE', action: 'connect' as const };
-  }
-}
-
-function ConnectionCard({ status, statusInfo, demo, onConnect, onDisconnect }: Pick<Props, 'status' | 'statusInfo' | 'demo' | 'onConnect' | 'onDisconnect'>) {
-  const v = connectionView(status, demo, statusInfo);
-  return (
-    <View style={styles.conn}>
-      <View style={[styles.connDot, { backgroundColor: v.dot }]} />
-      <View style={{ flex: 1, minWidth: 0, gap: 2 }} accessible accessibilityLabel={`${v.title}. ${v.sub}`}>
-        <Text style={styles.connTitle} numberOfLines={1}>{v.title}</Text>
-        <Text style={styles.connSub} numberOfLines={1}>{v.sub}</Text>
-      </View>
-      {v.action === 'busy' ? (
-        <View style={[styles.connBtn, { backgroundColor: colors.track }]}>
-          <ActivityIndicator color={colors.text} />
-        </View>
+    <>
+      {/^[1-6]$/.test(gear) ? (
+        <>
+          D<Text style={{ color: colors.accentText }}>{gear}</Text>
+        </>
       ) : (
-        <ConnectButton
-          label={v.action === 'connect' ? 'Подключить' : 'Отключить'}
-          variant={v.action === 'connect' ? 'primary' : 'secondary'}
-          onPress={v.action === 'connect' ? onConnect : onDisconnect}
-        />
+        gear
       )}
-    </View>
+      {tcc ? <Text style={styles.tcc}> TCC</Text> : null}
+    </>
   );
 }
 
-// ───────────── Трансмиссия ─────────────
-
-function GearText({ gear }: { gear?: string }) {
-  if (!gear) return <Text style={[styles.gear, { color: colors.textMuted }]}>—</Text>;
-  if (/^[1-6]$/.test(gear)) {
-    return (
-      <Text style={styles.gear}>
-        D<Text style={[styles.gear, styles.gearNum]}>{gear}</Text>
-      </Text>
-    );
-  }
-  return <Text style={styles.gear}>{gear}</Text>;
-}
-
-function RpmScale({ rpm }: { rpm?: number }) {
-  const max = UI_LIMITS.rpmScaleMax;
-  const fill = Math.min(1, Math.max(0, (rpm ?? 0) / max));
-  const red = UI_LIMITS.rpmRedline / max;
+/** Плашка доли тяги на диске колеса. */
+function AwdChip({ x, top, value, label, rear }: { x: number; top: number; value?: number; label: string; rear?: boolean }) {
   return (
-    <View style={{ gap: 4 }}>
-      <View
-        style={styles.rpmTrack}
-        accessible
-        accessibilityRole="progressbar"
-        accessibilityLabel="Шкала оборотов"
-        accessibilityValue={{ min: 0, max, now: Math.round(rpm ?? 0), text: `${fmt(rpm)} оборотов в минуту` }}
-      >
-        <View style={[styles.rpmRed, { left: `${red * 100}%` }]} />
-        <View style={[styles.rpmFill, { width: `${fill * 100}%` }]} />
-      </View>
-      <View style={styles.rpmLabels} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
-        {['0', '1', '2', '3', '4', '5', '6', '× 1000'].map((l) => (
-          <Text key={l} style={[styles.rpmLabel, num]}>{l}</Text>
-        ))}
+    <View style={[styles.chipWrap, { left: x - 70, top }]} pointerEvents="none">
+      <View style={[styles.chip, blur(12)]} accessible accessibilityLabel={`${label}: ${fmt(value)} процентов`}>
+        <Text style={[styles.chipValue, num, rear && { color: colors.accentText }]}>{fmt(value)}%</Text>
+        <Text style={styles.chipLabel}>{label}</Text>
       </View>
     </View>
   );
 }
 
-function TransmissionCard({ s }: { s: ObdSnapshot }) {
-  const locked = s.tcc === 'LOCKED';
-  const gearA11y = !s.gear ? 'нет данных' : /^[1-6]$/.test(s.gear) ? `D${s.gear}` : s.gear;
-  return (
-    <Card radius={22} style={{ paddingVertical: 14, paddingHorizontal: 16, gap: 8 }}>
-      <View style={styles.rowBetween}>
-        <Text style={sectionTitle} accessibilityRole="header">Трансмиссия</Text>
-        {locked && (
-          <View style={styles.tccBadge} accessible accessibilityLabel="Гидротрансформатор заблокирован">
-            <Icon name="lock" size={12} color={colors.accentSoft} strokeWidth={2.4} />
-            <Text style={styles.tccText}>TCC LOCK</Text>
-          </View>
-        )}
-      </View>
-      <View style={[styles.rowBetween, { alignItems: 'flex-end' }]}>
-        <View style={styles.baseline} accessible accessibilityLabel={`Скорость ${fmt(s.values.speed)} километров в час`}>
-          <Text style={[styles.speed, num]}>{fmt(s.values.speed)}</Text>
-          <Text style={styles.unit}>км/ч</Text>
-        </View>
-        <View style={{ alignItems: 'flex-end', gap: 4 }}>
-          <View accessible accessibilityLabel={`Передача ${gearA11y}${s.gearSource === 'calc' ? ', расчётная' : ''}`}>
-            <GearText gear={s.gear} />
-          </View>
-          <View style={styles.baseline} accessible accessibilityLabel={`Обороты ${fmt(s.values.rpm)} в минуту`}>
-            <Text style={[styles.rpm, num]}>{fmt(s.values.rpm)}</Text>
-            <Text style={styles.unit}>об/мин</Text>
-          </View>
-        </View>
-      </View>
-      <RpmScale rpm={s.values.rpm} />
-    </Card>
-  );
-}
-
-// ───────────── i-ACTIV AWD ─────────────
-
-function AwdCard({ awd }: { awd: ObdSnapshot['awd'] }) {
+/** Крупная машина сбоку с распределением тяги на колёсах. Координаты — от макета 390 pt. */
+function CarArt({ awd }: { awd: ObdSnapshot['awd'] }) {
+  const { width } = useWindowDimensions();
+  const k = Math.min(1.15, width / 390);
   const rear = awd.rearPct !== undefined ? Math.max(0, Math.min(100, awd.rearPct)) : undefined;
   const front = rear !== undefined ? 100 - rear : undefined;
+  // Свечение под колёсами по доле тяги (без данных — как на макете).
+  const frontGlow = 0.2 + 0.3 * ((front ?? 98) / 100);
+  const rearGlow = 0.15 + 0.6 * ((rear ?? 2) / 50);
+  const s = (v: number) => v * k;
   return (
-    <Card style={{ gap: 12 }}>
-      <Text style={sectionTitle} accessibilityRole="header">i-ACTIV AWD</Text>
-      <View style={[styles.rowBetween, { alignItems: 'baseline' }]}>
-        <View style={styles.baselineWide}>
-          <Text style={styles.awdLabel}>ПЕРЕД</Text>
-          <Text style={[styles.awdPct, num]}>{fmt(front)}%</Text>
-        </View>
-        <View style={styles.baselineWide}>
-          <Text style={[styles.awdPct, num, { color: colors.accentText }]}>{fmt(rear)}%</Text>
-          <Text style={styles.awdLabel}>ЗАД</Text>
-        </View>
-      </View>
-      <View
-        style={styles.awdBar}
-        accessible
-        accessibilityRole="progressbar"
-        accessibilityLabel="Распределение тяги"
-        accessibilityValue={{ min: 0, max: 100, now: Math.round(rear ?? 0), text: `перед ${fmt(front)} процентов, зад ${fmt(rear)} процентов` }}
-      >
-        <View style={[styles.awdFront, { flex: front ?? 100 }]} />
-        <View style={[styles.awdRear, { flex: Math.max(rear ?? 0, 0.0001) }]} />
-      </View>
-      <View style={styles.rowBetween}>
-        <Text style={styles.meta}>
-          Ток соленоида <Text style={[styles.metaVal, num]}>{fmt(awd.currentA, 2)} A</Text>
-        </Text>
-        <Text style={styles.meta}>
-          Муфта{' '}
-          <Text style={[styles.metaVal, num, awd.overheat && { color: colors.accentText }]}>
-            {fmt(awd.oilTempC)} °C{awd.overheat ? ' · перегрев' : ''}
-          </Text>
-        </Text>
-      </View>
-    </Card>
+    <View style={[styles.art, { height: s(200) }]} pointerEvents="none">
+      <Glow left={s(-136)} top={s(-50)} width={s(520)} height={s(320)} color="#3A3A44" opacity={0.55} />
+      <Glow left={s(30)} top={s(159)} width={s(160)} height={s(36)} color={colors.text} opacity={frontGlow} />
+      <Glow left={s(314)} top={s(163)} width={s(110)} height={s(26)} color={colors.accentText} opacity={Math.min(0.75, rearGlow)} />
+      <Image
+        source={images.carSide}
+        style={{ position: 'absolute', left: s(-6), top: 0, width: s(540), height: s(196) }}
+        resizeMode="contain"
+        accessibilityLabel="Mazda 3 хэтчбек, вид сбоку"
+      />
+      <AwdChip x={s(110)} top={s(155)} value={front} label="ПЕРЕД" />
+      <AwdChip x={s(320)} top={s(155)} value={rear} label="ЗАД" rear />
+    </View>
   );
 }
 
-// ───────────── Экран ─────────────
-
+/** Приборка · Езда: запас хода, передача, скорость, бортсеть, i-ACTIV AWD. */
 export function MainScreen(p: Props) {
   const s = p.snapshot;
+  const range = rangeKm(s.fuel);
+  const pct = s.fuel.levelPct;
+  const low = pct !== undefined && pct <= UI_LIMITS.lowFuelPct;
+  const awd = s.awd;
   return (
-    <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-      <Header cycleMs={s.cycleMs} demo={p.demo} onDemoChange={p.onDemoChange} />
-      <Hero voltage={s.voltage} />
-      <View style={{ gap: space.gap }}>
-        <ConnectionCard status={p.status} statusInfo={p.statusInfo} demo={p.demo} onConnect={p.onConnect} onDisconnect={p.onDisconnect} />
-        <TripBanner />
-        <TransmissionCard s={s} />
-        <AwdCard awd={s.awd} />
+    <Screen dash>
+      <DashHeader {...p} />
+      <BigNumber value={fmt(range)} unit="км" a11y={`Запас хода ${fmt(range)} километров`} />
+      <SubLine left={`Запас хода · ${fmt(s.fuel.levelL, 1)} л в баке`} right={`${fmt(pct)}%`} />
+      <Bar pct={pct !== undefined ? pct / 100 : undefined} color={low ? colors.warning : colors.ok} a11y={`Бак заполнен на ${fmt(pct)} процентов`} />
+      <Tiles>
+        <Tile
+          label="Передача"
+          value={s.gear ? <GearValue gear={s.gear} tcc={s.tcc === 'LOCKED'} /> : undefined}
+          a11y={`Передача ${s.gear ? (/^[1-6]$/.test(s.gear) ? `D${s.gear}` : s.gear) : 'нет данных'}${s.tcc === 'LOCKED' ? ', гидротрансформатор заблокирован' : ''}`}
+        />
+        <Tile label="Скорость" value={s.values.speed !== undefined ? fmt(s.values.speed) : undefined} unit="км/ч" />
+        <Tile label="Бортсеть" value={s.voltage !== undefined ? `${fmt(s.voltage, 1)} V` : undefined} />
+      </Tiles>
+      <View style={styles.awdLine} accessible accessibilityLabel={`i-ACTIV AWD: ток соленоида ${fmt(awd.currentA, 2)} ампера, муфта ${fmt(awd.oilTempC)} градусов${awd.overheat ? ', перегрев' : ''}`}>
+        <Text style={styles.awdTitle}>I-ACTIV AWD</Text>
+        <Text style={styles.awdMeta} numberOfLines={1}>
+          Соленоид <Text style={[styles.awdVal, num]}>{fmt(awd.currentA, 2)} A</Text> · Муфта{' '}
+          <Text style={[styles.awdVal, num, awd.overheat && { color: colors.accentText }]}>{fmt(awd.oilTempC)} °C</Text>
+        </Text>
       </View>
-    </ScrollView>
+      <CarArt awd={awd} />
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  content: { paddingHorizontal: space.screen, paddingBottom: 24 },
-  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  baseline: { flexDirection: 'row', alignItems: 'baseline', gap: 6 },
-  baselineWide: { flexDirection: 'row', alignItems: 'baseline', gap: 8 },
+  tcc: { fontSize: 11, fontWeight: '600', color: colors.textMuted },
+  awdLine: { marginTop: 6, marginHorizontal: 8, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 },
+  awdTitle: { fontSize: 12, fontWeight: '700', letterSpacing: 1.2, color: colors.textMuted },
+  awdMeta: { fontSize: 12, color: colors.textMuted, flexShrink: 1 },
+  awdVal: { fontWeight: '700', color: colors.text },
 
-  header: { height: 56, flexDirection: 'row', alignItems: 'center', gap: 12 },
-  logo: { width: 34, height: 27 },
-  brand: { fontSize: 18, lineHeight: 22, fontWeight: '800', letterSpacing: -0.2, color: colors.text },
-  brandSub: { fontSize: 12, lineHeight: 16, fontWeight: '500', color: colors.textMuted },
-
-  hero: { height: 196, marginHorizontal: -space.screen, alignItems: 'center', justifyContent: 'center' },
-  /** Пропорции фото ≈1.81:1 — машина целиком, без обрезки. */
-  heroImg: { width: 348, height: 196 },
-  /** Размер задан явно: иначе веб-версия берёт собственный размер картинки. */
-  heroPic: { position: 'absolute', top: 0, left: 0, width: 348, height: 196 },
-  voltChip: {
-    position: 'absolute',
-    left: 16,
-    top: 8,
-    height: 28,
+  art: { marginTop: 'auto', zIndex: -1 },
+  chipWrap: { position: 'absolute', width: 140, alignItems: 'center' },
+  chip: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 10,
-    borderRadius: 14,
-    backgroundColor: 'rgba(20,20,23,0.85)',
+    alignItems: 'baseline',
+    gap: 5,
+    paddingVertical: 4,
+    paddingHorizontal: 9,
+    borderRadius: 12,
+    backgroundColor: 'rgba(11,11,13,0.72)',
     borderWidth: 1,
-    borderColor: colors.borderStrong,
+    borderColor: colors.tileBorder,
   },
-  voltText: { fontSize: 13, fontWeight: '700', color: colors.text },
-
-  conn: {
-    height: 64,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    paddingLeft: 16,
-    paddingRight: 10,
-    borderRadius: 20,
-    backgroundColor: colors.card,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  connDot: { width: 10, height: 10, borderRadius: 5 },
-  connTitle: { fontSize: 14, lineHeight: 18, fontWeight: '700', color: colors.text },
-  connSub: { fontSize: 12, lineHeight: 16, color: colors.textMuted },
-  connBtn: { height: 44, minWidth: 44, paddingHorizontal: 16, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
-
-  tccBadge: { height: 24, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, borderRadius: 12, backgroundColor: colors.accentSoftBg },
-  tccText: { fontSize: 11, fontWeight: '800', letterSpacing: 0.8, color: colors.accentSoft },
-  gear: { fontSize: 36, lineHeight: 38, fontWeight: '800', letterSpacing: -1, color: colors.text, ...num },
-  gearNum: { color: colors.accentText, letterSpacing: -1 },
-  speed: { fontSize: 72, lineHeight: 72, fontWeight: '800', letterSpacing: -4, color: colors.text },
-  rpm: { fontSize: 20, lineHeight: 24, fontWeight: '700', color: colors.textSecondary },
-  unit: { fontSize: 13, fontWeight: '600', color: colors.textMuted },
-  rpmTrack: { height: 6, borderRadius: 3, backgroundColor: colors.track, overflow: 'hidden' },
-  rpmFill: { position: 'absolute', left: 0, top: 0, bottom: 0, borderRadius: 3, backgroundColor: colors.text },
-  rpmRed: { position: 'absolute', right: 0, top: 0, bottom: 0, backgroundColor: colors.accent },
-  rpmLabels: { flexDirection: 'row', justifyContent: 'space-between' },
-  rpmLabel: { fontSize: 11, fontWeight: '600', color: colors.textMuted },
-
-  awdLabel: { fontSize: 12, fontWeight: '700', color: colors.textMuted },
-  awdPct: { fontSize: 30, lineHeight: 32, fontWeight: '800', color: colors.text },
-  awdBar: { flexDirection: 'row', gap: 3, height: 10 },
-  awdFront: { borderTopLeftRadius: 5, borderBottomLeftRadius: 5, borderTopRightRadius: 2, borderBottomRightRadius: 2, backgroundColor: colors.neutralBar },
-  awdRear: { minWidth: 6, borderTopLeftRadius: 2, borderBottomLeftRadius: 2, borderTopRightRadius: 5, borderBottomRightRadius: 5, backgroundColor: colors.accent },
-  meta: { fontSize: 13, color: colors.textMuted },
-  metaVal: { fontWeight: '700', color: colors.text },
+  chipValue: { fontSize: 17, lineHeight: 20, fontWeight: '400', color: colors.text },
+  chipLabel: { fontSize: 9, fontWeight: '700', letterSpacing: 0.8, color: colors.textMuted },
 });
