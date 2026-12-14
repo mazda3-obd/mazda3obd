@@ -63,6 +63,8 @@ interface SimState {
   t: number; // время сценария, с
   phase: Phase;
   speed: number; // км/ч
+  /** Одометр, км (PID 01A6). */
+  odoKm: number;
   accel: number; // м/с²
   gear: number; // 0 = P/N, 1..6
   selector: 'P' | 'R' | 'N' | 'D';
@@ -100,6 +102,7 @@ export class MockObdService implements ObdTransport {
     t: 0,
     phase: 'park',
     speed: 0,
+    odoKm: 41_250.3,
     accel: 0,
     gear: 0,
     selector: 'P',
@@ -156,6 +159,11 @@ export class MockObdService implements ObdTransport {
     const diag = this.diagnostics(c);
     if (diag !== undefined) return diag;
 
+    if (c === '01A6') {
+      if (this.header !== 'BROADCAST' && this.header !== 'PCM') return 'NO DATA';
+      const v = Math.round(this.s.odoKm * 10);
+      return '41A6' + [v >>> 24, (v >> 16) & 0xff, (v >> 8) & 0xff, v & 0xff].map((b) => b.toString(16).toUpperCase().padStart(2, '0')).join('');
+    }
     const def = PIDS.find((p) => p.command === c);
     if (!def) return 'NO DATA';
     // Mode 01 отвечает только на broadcast/PCM, UDS — только свой блок (TCM дублирует PCM).
@@ -322,6 +330,7 @@ export class MockObdService implements ObdTransport {
     const prevSpeed = s.speed;
     s.speed = clamp(approach(s.speed, target, maxAccel * 3.6 * dt), 0, 220);
     s.accel = ((s.speed - prevSpeed) / 3.6) / dt;
+    s.odoKm += (s.speed * dt) / 3600;
     s.throttle = clamp(s.accel > 0.05 ? 0.25 + s.accel / 4.5 : s.speed > 5 && s.phase !== 'brake' ? 0.24 : 0.02, 0, 1);
 
     // Передачи

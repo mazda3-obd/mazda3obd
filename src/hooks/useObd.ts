@@ -5,6 +5,7 @@ import { MockObdService } from '../services/mockObdService';
 import { ObdPoller, ObdSnapshot } from '../services/obdPoller';
 import { TripComputer } from '../services/obdParser';
 import { ObdTransport } from '../services/transport';
+import { useMaintenanceStore } from '../store/maintenanceStore';
 import { useTripStore } from '../store/tripStore';
 
 const DEMO_KEY = 'mazda3obd.demoMode';
@@ -16,8 +17,16 @@ export type LinkStatus = BleStatus | 'initializing' | 'demo';
 const trip = new TripComputer();
 const tripLoaded = trip.load();
 
-/** Каждый цикл опроса (без троттлинга UI) — в журнал поездок. */
-function feedTripLog(s: ObdSnapshot) {
+/** Последний снимок для журнала пришёл из симулятора — демо-поездки не прибавляются к пробегу. */
+let lastSampleFromDemo = false;
+
+/** Каждый цикл опроса (без троттлинга UI) — в журнал поездок; пробег из OBD — в регламент ТО. */
+function feedTripLog(s: ObdSnapshot, demo: boolean) {
+  lastSampleFromDemo = demo;
+  if (!demo && s.odometerKm !== undefined && s.odometerAt !== undefined) {
+    const m = useMaintenanceStore.getState();
+    if (m.lastObdAt !== s.odometerAt) m.setObdOdometer(s.odometerKm, s.odometerAt);
+  }
   useTripStore.getState().ingest({
     t: s.updatedAt,
     rpm: s.values.rpm,
@@ -58,8 +67,9 @@ export function useObd() {
       transportRef.current = transport;
       await tripLoaded;
       if (pollerRef.current !== p) return; // за время ожидания запустили другой опрос
+      const demo = transport instanceof MockObdService;
       p.onSnapshot((s) => {
-        feedTripLog(s);
+        feedTripLog(s, demo);
         const now = Date.now();
         if (now - lastUi.current >= UI_THROTTLE_MS) {
           lastUi.current = now;
@@ -137,6 +147,17 @@ export function useObd() {
   }, [demo, startPoller, stopPoller]);
 
   useEffect(() => () => stopPoller(), [stopPoller]);
+
+  // Блок не отдаёт пробег (01A6) — к последнему известному прибавляется каждая завершённая поездка.
+  useEffect(
+    () =>
+      useTripStore.subscribe((st, prev) => {
+        const r = st.history[0];
+        if (!r || r === prev.history[0] || st.history.length < prev.history.length || lastSampleFromDemo) return;
+        useMaintenanceStore.getState().addTripDistance(r.distanceKm, r.startTime, r.endTime);
+      }),
+    [],
+  );
 
   // Нет данных дольше порога (адаптер выдернули, связь пропала) — журнал закроет поездку сам.
   useEffect(() => {

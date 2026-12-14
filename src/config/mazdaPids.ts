@@ -123,7 +123,8 @@ export type PidKey =
   | 'tpTempFL'
   | 'tpTempFR'
   | 'tpTempRL'
-  | 'tpTempRR';
+  | 'tpTempRR'
+  | 'odometer';
 
 /** fast — каждый цикл, medium — каждый 5-й, slow — каждый 15-й. */
 export type PollRate = 'fast' | 'medium' | 'slow';
@@ -181,6 +182,23 @@ export const PIDS: PidDef[] = [
   { key: 'tpTempRL', label: 'Темп. ЗЛ', ecu: 'IC', command: '222A0C', bytes: 1, unit: '°C', rate: 'slow', decode: tpTemp },
   { key: 'tpTempRR', label: 'Темп. ЗП', ecu: 'IC', command: '222A0D', bytes: 1, unit: '°C', rate: 'slow', decode: tpTemp },
 ];
+
+/**
+ * Общий пробег одометра — стандартный PID 01A6 (SAE J1979, 4 байта, 0.1 км).
+ * Опрашивается отдельно от циклов: сразу после подключения и затем раз в ODOMETER_POLL_MS.
+ * Не все блоки PCM его поддерживают — тогда пробег ведётся по журналу поездок или вручную.
+ */
+export const ODOMETER_PID: PidDef = {
+  key: 'odometer',
+  label: 'Пробег',
+  ecu: 'BROADCAST',
+  command: '01A6',
+  bytes: 4,
+  unit: 'km',
+  rate: 'slow',
+  decode: (d) => (d[0] * 16777216 + d[1] * 65536 + d[2] * 256 + d[3]) / 10,
+};
+export const ODOMETER_POLL_MS = 60_000;
 
 /** Как часто запрашивать напряжение (ATRV), в циклах. */
 export const VOLTAGE_EVERY_N_CYCLES = 10;

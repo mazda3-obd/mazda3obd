@@ -4,6 +4,8 @@ import {
   EcuId,
   ELM_INIT_SEQUENCE,
   LIMITS,
+  ODOMETER_PID,
+  ODOMETER_POLL_MS,
   PID_BACKOFF_CYCLES,
   PID_FAIL_THRESHOLD,
   PidDef,
@@ -52,6 +54,10 @@ export interface ObdSnapshot {
   };
   tpms: { FL: WheelData; FR: WheelData; RL: WheelData; RR: WheelData };
   cycleMs?: number;
+  /** Пробег по одометру (PID 01A6), если блок его отдаёт. */
+  odometerKm?: number;
+  /** Когда пробег был прочитан последний раз (мс). */
+  odometerAt?: number;
   updatedAt: number;
 }
 
@@ -79,6 +85,10 @@ export class ObdPoller {
   private pidState = new Map<PidKey, PidState>();
   private voltage?: number;
   private lastCycleMs?: number;
+  private odometerKm?: number;
+  private odometerAt?: number;
+  /** Когда последний раз спрашивали 01A6 (успешно или нет); 0 — сразу после подключения. */
+  private odometerAskedAt = 0;
   private listeners = new Set<(s: ObdSnapshot) => void>();
   private errorListeners = new Set<(e: string) => void>();
 
@@ -240,6 +250,15 @@ export class ObdPoller {
             }
           }
         }
+        if (this.running && Date.now() - this.odometerAskedAt >= ODOMETER_POLL_MS) {
+          this.odometerAskedAt = Date.now();
+          await this.setHeader(ODOMETER_PID.ecu);
+          const r = decodePid(ODOMETER_PID, await this.transport.send(ODOMETER_PID.command));
+          if (r.ok && r.value > 0) {
+            this.odometerKm = r.value;
+            this.odometerAt = Date.now();
+          }
+        }
         if (this.cycle % VOLTAGE_EVERY_N_CYCLES === 1) {
           this.voltage = parseVoltage(await this.transport.send('ATRV')) ?? this.voltage;
         }
@@ -310,6 +329,8 @@ export class ObdPoller {
         RR: wheel(v.tpPressRR, v.tpTempRR),
       },
       cycleMs: this.lastCycleMs,
+      odometerKm: this.odometerKm,
+      odometerAt: this.odometerAt,
       updatedAt: Date.now(),
     };
   }

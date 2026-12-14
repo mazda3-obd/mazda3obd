@@ -9,15 +9,17 @@ import { colors, space } from '../theme';
 import { DiagnosticsScreen } from './DiagnosticsScreen';
 import { EngineScreen } from './EngineScreen';
 import { MainScreen } from './MainScreen';
+import { MaintenanceScreen } from './MaintenanceScreen';
 import { TiresScreen } from './TiresScreen';
 import { TripsScreen } from './TripsScreen';
 
-type TabKey = 'dash' | 'trips' | 'diag';
+type TabKey = 'dash' | 'trips' | 'service' | 'diag';
 type DashKey = 'main' | 'tires' | 'engine';
 
 const TABS: TabDef<TabKey>[] = [
   { key: 'dash', label: 'Приборка', icon: 'gauge' },
   { key: 'trips', label: 'Поездки', icon: 'route' },
+  { key: 'service', label: 'Уход', icon: 'wrench' },
   { key: 'diag', label: 'Диагностика', icon: 'engine' },
 ];
 
@@ -80,6 +82,9 @@ export default function DashboardScreen() {
         </View>
         <View style={page('trips')}>
           <TripsScreen />
+        </View>
+        <View style={page('service')}>
+          <MaintenanceScreen />
         </View>
         <View style={page('diag')}>
           <DiagnosticsScreen runExclusive={obd.runExclusive} linkReady={linkReady} voltage={s.voltage} />

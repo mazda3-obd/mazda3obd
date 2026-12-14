@@ -1,7 +1,7 @@
 import React from 'react';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 
-export type IconName = 'gauge' | 'tire' | 'fuel' | 'bolt' | 'lock' | 'warning' | 'alert' | 'route' | 'engine' | 'chevron' | 'search' | 'check';
+export type IconName = 'gauge' | 'tire' | 'fuel' | 'bolt' | 'lock' | 'warning' | 'alert' | 'route' | 'engine' | 'chevron' | 'search' | 'check' | 'wrench' | 'plus' | 'pencil';
 
 interface Props {
   name: IconName;
@@ -74,6 +74,16 @@ export function Icon({ name, size = 24, color, strokeWidth = 2 }: Props) {
         <>
           <Circle cx={12} cy={12} r={9} {...common} />
           <Path d="m8 12.5 2.7 2.7L16 10" {...common} />
+        </>
+      )}
+      {name === 'wrench' && (
+        <Path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.8-3.8a6 6 0 0 1-7.9 7.9l-6.9 6.9a2.1 2.1 0 0 1-3-3l6.9-6.9a6 6 0 0 1 7.9-7.9z" {...common} />
+      )}
+      {name === 'plus' && <Path d="M12 5v14M5 12h14" {...common} />}
+      {name === 'pencil' && (
+        <>
+          <Path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" {...common} />
+          <Path d="M13.5 6.5l3 3" {...common} />
         </>
       )}
       {name === 'alert' && (
