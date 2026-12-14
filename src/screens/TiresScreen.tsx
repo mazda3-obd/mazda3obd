@@ -1,16 +1,13 @@
-import React, { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import React from 'react';
+import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { images } from '../assets/images';
 import { DashHeader, LinkProps } from '../components/DashHeader';
 import { Bar, BigNumber, FadedImage, Glow, haloOf, Screen, SubLine } from '../components/ui/Screen';
 import { LIMITS } from '../config/mazdaPids';
 import { ObdSnapshot } from '../services/obdPoller';
-import { BAR_TO_PSI, colors, fmt, num } from '../theme';
-import { storage } from '../utils/storage';
+import { colors, fmt, num } from '../theme';
 
-type Unit = 'bar' | 'psi';
 type WheelKey = 'FL' | 'FR' | 'RL' | 'RR';
-const UNIT_KEY = 'mazda3obd.pressureUnit';
 
 const NAME: Record<WheelKey, string> = { FL: 'Передняя левая', FR: 'Передняя правая', RL: 'Задняя левая', RR: 'Задняя правая' };
 const SHORT: Record<WheelKey, string> = { FL: 'ПЛ', FR: 'ПП', RL: 'ЗЛ', RR: 'ЗП' };
@@ -18,8 +15,7 @@ const SHORT: Record<WheelKey, string> = { FL: 'ПЛ', FR: 'ПП', RL: 'ЗЛ', RR
 /** Шкала давления, bar. */
 const SCALE = { min: 1.8, max: 3.0 };
 
-const conv = (bar: number | undefined, unit: Unit) => (bar === undefined ? undefined : unit === 'psi' ? bar * BAR_TO_PSI : bar);
-const fmtP = (bar: number | undefined, unit: Unit) => fmt(conv(bar, unit), unit === 'psi' ? 1 : 2);
+const fmtP = (bar: number | undefined) => fmt(bar, 2);
 const scalePos = (bar: number) => (bar - SCALE.min) / (SCALE.max - SCALE.min);
 
 type Level = 'low' | 'high' | 'ok' | 'none';
@@ -41,31 +37,8 @@ function worstWheel(tpms: ObdSnapshot['tpms']): WheelKey | undefined {
   return [...keys].sort((a, b) => out(b) - out(a) || tpms[a].pressureBar! - tpms[b].pressureBar!)[0];
 }
 
-function UnitSwitch({ unit, onChange }: { unit: Unit; onChange: (u: Unit) => void }) {
-  return (
-    <View style={styles.segment} accessibilityRole="radiogroup" accessibilityLabel="Единицы давления">
-      {(['bar', 'psi'] as Unit[]).map((u) => {
-        const on = u === unit;
-        return (
-          <Pressable
-            key={u}
-            onPress={() => onChange(u)}
-            hitSlop={{ top: 6, bottom: 6 }}
-            accessibilityRole="radio"
-            accessibilityState={{ selected: on }}
-            accessibilityLabel={u === 'bar' ? 'бар' : 'пси'}
-            style={[styles.segBtn, on && { backgroundColor: colors.text }]}
-          >
-            <Text style={[styles.segText, { color: on ? colors.bg : colors.textMuted, fontWeight: on ? '800' : '700' }]}>{u}</Text>
-          </Pressable>
-        );
-      })}
-    </View>
-  );
-}
-
 /** Машина сверху (нос влево, верх картинки — правый борт) с точками на колёсах и подписями давления. */
-function TopView({ tpms, unit }: { tpms: ObdSnapshot['tpms']; unit: Unit }) {
+function TopView({ tpms }: { tpms: ObdSnapshot['tpms'] }) {
   const { width } = useWindowDimensions();
   const k = Math.min(1.15, width / 390);
   const s = (v: number) => v * k;
@@ -97,9 +70,9 @@ function TopView({ tpms, unit }: { tpms: ObdSnapshot['tpms']; unit: Unit }) {
             <View style={[styles.labelWrap, { left: x + 5 - 60, top: row === 'top' ? s(10) : s(227) }]}>
               <Text
                 style={styles.wheelShort}
-                accessibilityLabel={`${NAME[key]}: ${fmtP(bar, unit)} ${unit === 'bar' ? 'бар' : 'пси'}${warn ? ', вне нормы' : ''}`}
+                accessibilityLabel={`${NAME[key]}: ${fmtP(bar)} бар${warn ? ', вне нормы' : ''}`}
               >
-                {SHORT[key]} <Text style={[styles.wheelVal, num, { color: warn ? colors.warning : colors.text }]}>{fmtP(bar, unit)}</Text>
+                {SHORT[key]} <Text style={[styles.wheelVal, num, { color: warn ? colors.warning : colors.text }]}>{fmtP(bar)}</Text>
               </Text>
             </View>
           </React.Fragment>
@@ -111,15 +84,6 @@ function TopView({ tpms, unit }: { tpms: ObdSnapshot['tpms']; unit: Unit }) {
 
 /** Приборка · Шины: давление худшего колеса, шкала нормы, машина сверху. */
 export function TiresScreen({ snapshot, ...link }: LinkProps & { snapshot: ObdSnapshot }) {
-  const [unit, setUnit] = useState<Unit>('bar');
-  useEffect(() => {
-    storage.getItem(UNIT_KEY).then((v) => v === 'psi' && setUnit('psi'), () => undefined);
-  }, []);
-  const changeUnit = (u: Unit) => {
-    setUnit(u);
-    void storage.setItem(UNIT_KEY, u);
-  };
-
   const tpms = snapshot.tpms;
   const worst = worstWheel(tpms);
   const bar = worst ? tpms[worst].pressureBar : undefined;
@@ -133,36 +97,33 @@ export function TiresScreen({ snapshot, ...link }: LinkProps & { snapshot: ObdSn
     <Screen dash>
       <DashHeader {...link} />
       <BigNumber
-        value={fmtP(bar, unit)}
-        unit={unit}
+        value={fmtP(bar)}
+        unit="bar"
         color={bar === undefined ? undefined : color}
-        a11y={worst ? `${NAME[worst]}: ${fmtP(bar, unit)} ${unit === 'bar' ? 'бар' : 'пси'}` : 'Давление в шинах: нет данных'}
+        a11y={worst ? `${NAME[worst]}: ${fmtP(bar)} бар` : 'Давление в шинах: нет данных'}
       />
-      <SubLine left={status} leftColor={warn ? colors.warningText : undefined} right={<UnitSwitch unit={unit} onChange={changeUnit} />} />
+      <SubLine left={status} leftColor={warn ? colors.warningText : undefined} />
       <Bar
         pct={bar !== undefined ? scalePos(bar) : undefined}
         color={color}
         zone={[scalePos(LIMITS.tpms.lowBar), scalePos(LIMITS.tpms.highBar)]}
         marker
-        a11y={`Давление ${fmtP(bar, unit)}, норма ${fmtP(LIMITS.tpms.lowBar, unit)}–${fmtP(LIMITS.tpms.highBar, unit)}`}
+        a11y={`Давление ${fmtP(bar)}, норма ${fmtP(LIMITS.tpms.lowBar)}–${fmtP(LIMITS.tpms.highBar)}`}
       />
       <View style={styles.marks} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
         <View style={[styles.markWrap, { left: `${scalePos(LIMITS.tpms.lowBar) * 100}%` }]}>
-          <Text style={[styles.mark, num]}>{fmtP(LIMITS.tpms.lowBar, unit)}</Text>
+          <Text style={[styles.mark, num]}>{fmtP(LIMITS.tpms.lowBar)}</Text>
         </View>
         <View style={[styles.markWrap, { left: `${scalePos(LIMITS.tpms.highBar) * 100}%` }]}>
-          <Text style={[styles.mark, num]}>{fmtP(LIMITS.tpms.highBar, unit)}</Text>
+          <Text style={[styles.mark, num]}>{fmtP(LIMITS.tpms.highBar)}</Text>
         </View>
       </View>
-      <TopView tpms={tpms} unit={unit} />
+      <TopView tpms={tpms} />
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  segment: { flexDirection: 'row', padding: 3, borderRadius: 16, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border },
-  segBtn: { height: 30, minWidth: 44, paddingHorizontal: 10, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
-  segText: { fontSize: 13 },
 
   marks: { marginTop: -6, marginHorizontal: 8, height: 14 },
   markWrap: { position: 'absolute', width: 60, marginLeft: -30, alignItems: 'center' },
