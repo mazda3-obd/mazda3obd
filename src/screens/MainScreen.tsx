@@ -1,5 +1,6 @@
 import React from 'react';
 import { ActivityIndicator, Image, ScrollView, StyleSheet, Text, View } from 'react-native';
+import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { images } from '../assets/images';
 import { TripBanner } from '../components/TripBanner';
 import { Card } from '../components/ui/Card';
@@ -40,12 +41,37 @@ function Header({ cycleMs, demo, onDemoChange }: { cycleMs?: number; demo: boole
 function Hero({ voltage }: { voltage?: number }) {
   return (
     <View style={styles.hero}>
-      <Image source={images.carSide} style={styles.heroImg} resizeMode="cover" accessibilityLabel="Mazda 3 хэтчбек" />
+      <View style={styles.heroImg}>
+        <Image source={images.carHero} style={styles.heroPic} resizeMode="contain" accessibilityLabel="Mazda 3 хэтчбек" />
+        <HeroFade />
+      </View>
       <View style={styles.voltChip} accessible accessibilityLabel={`Напряжение бортовой сети ${fmt(voltage, 1)} вольт`}>
         <Icon name="bolt" size={14} color={colors.textMuted} />
         <Text style={[styles.voltText, num]}>{fmt(voltage, 1)} V</Text>
       </View>
     </View>
+  );
+}
+
+/** Фон GIF чуть светлее фона приложения — края кадра плавно растворяются в colors.bg. */
+function HeroFade() {
+  const edge = (id: string, x2: string, y2: string) => (
+    <LinearGradient id={id} x1="0" y1="0" x2={x2} y2={y2}>
+      <Stop offset="0" stopColor={colors.bg} stopOpacity={1} />
+      <Stop offset="0.14" stopColor={colors.bg} stopOpacity={0} />
+      <Stop offset="0.86" stopColor={colors.bg} stopOpacity={0} />
+      <Stop offset="1" stopColor={colors.bg} stopOpacity={1} />
+    </LinearGradient>
+  );
+  return (
+    <Svg style={StyleSheet.absoluteFill} width="100%" height="100%" preserveAspectRatio="none" pointerEvents="none">
+      <Defs>
+        {edge('fadeX', '1', '0')}
+        {edge('fadeY', '0', '1')}
+      </Defs>
+      <Rect x="0" y="0" width="100%" height="100%" fill="url(#fadeX)" />
+      <Rect x="0" y="0" width="100%" height="100%" fill="url(#fadeY)" />
+    </Svg>
   );
 }
 
@@ -238,8 +264,11 @@ const styles = StyleSheet.create({
   brand: { fontSize: 18, lineHeight: 22, fontWeight: '800', letterSpacing: -0.2, color: colors.text },
   brandSub: { fontSize: 12, lineHeight: 16, fontWeight: '500', color: colors.textMuted },
 
-  hero: { height: 170, marginHorizontal: -space.screen, alignItems: 'center', justifyContent: 'center' },
-  heroImg: { width: 340, height: 170 },
+  hero: { height: 196, marginHorizontal: -space.screen, alignItems: 'center', justifyContent: 'center' },
+  /** 16:9, как у GIF — машина не обрезается. */
+  heroImg: { width: 348, height: 196 },
+  /** Размер задан явно: иначе веб-версия берёт собственный размер GIF (640×360). */
+  heroPic: { position: 'absolute', top: 0, left: 0, width: 348, height: 196 },
   voltChip: {
     position: 'absolute',
     left: 16,
