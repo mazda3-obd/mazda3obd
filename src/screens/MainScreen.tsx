@@ -147,13 +147,13 @@ function TransmissionCard({ s }: { s: ObdSnapshot }) {
         )}
       </View>
       <View style={[styles.rowBetween, { alignItems: 'flex-end' }]}>
-        <View accessible accessibilityLabel={`Передача ${gearA11y}${s.gearSource === 'calc' ? ', расчётная' : ''}`}>
-          <GearText gear={s.gear} />
+        <View style={styles.baseline} accessible accessibilityLabel={`Скорость ${fmt(s.values.speed)} километров в час`}>
+          <Text style={[styles.speed, num]}>{fmt(s.values.speed)}</Text>
+          <Text style={styles.unit}>км/ч</Text>
         </View>
         <View style={{ alignItems: 'flex-end', gap: 4 }}>
-          <View style={styles.baseline} accessible accessibilityLabel={`Скорость ${fmt(s.values.speed)} километров в час`}>
-            <Text style={[styles.speed, num]}>{fmt(s.values.speed)}</Text>
-            <Text style={styles.unit}>км/ч</Text>
+          <View accessible accessibilityLabel={`Передача ${gearA11y}${s.gearSource === 'calc' ? ', расчётная' : ''}`}>
+            <GearText gear={s.gear} />
           </View>
           <View style={styles.baseline} accessible accessibilityLabel={`Обороты ${fmt(s.values.rpm)} в минуту`}>
             <Text style={[styles.rpm, num]}>{fmt(s.values.rpm)}</Text>
@@ -275,9 +275,9 @@ const styles = StyleSheet.create({
 
   tccBadge: { height: 24, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, borderRadius: 12, backgroundColor: colors.accentSoftBg },
   tccText: { fontSize: 11, fontWeight: '800', letterSpacing: 0.8, color: colors.accentSoft },
-  gear: { fontSize: 72, lineHeight: 72, fontWeight: '800', letterSpacing: -4, color: colors.text, ...num },
-  gearNum: { color: colors.accentText, letterSpacing: -3 },
-  speed: { fontSize: 36, lineHeight: 38, fontWeight: '800', letterSpacing: -1, color: colors.text },
+  gear: { fontSize: 36, lineHeight: 38, fontWeight: '800', letterSpacing: -1, color: colors.text, ...num },
+  gearNum: { color: colors.accentText, letterSpacing: -1 },
+  speed: { fontSize: 72, lineHeight: 72, fontWeight: '800', letterSpacing: -4, color: colors.text },
   rpm: { fontSize: 20, lineHeight: 24, fontWeight: '700', color: colors.textSecondary },
   unit: { fontSize: 13, fontWeight: '600', color: colors.textMuted },
   rpmTrack: { height: 6, borderRadius: 3, backgroundColor: colors.track, overflow: 'hidden' },
