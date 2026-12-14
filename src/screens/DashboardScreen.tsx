@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { DevicePicker } from '../components/DevicePicker';
 import { Segmented, SegOption } from '../components/ui/Segmented';
 import { TabBar, TabDef } from '../components/ui/TabBar';
 import { useObd } from '../hooks/useObd';
@@ -46,22 +45,10 @@ export default function DashboardScreen() {
   const obd = useObd();
   const [tab, setTab] = useState<TabKey>('dash');
   const [dash, setDash] = useState<DashKey>('main');
-  const [pickerOpen, setPickerOpen] = useState(false);
   const s = obd.snapshot ?? EMPTY;
 
-  /**
-   * Кнопка «Подключить». Веб: системный выбор Web Bluetooth — connectChooser() вызывается
-   * синхронно прямо из onClick (user gesture). Native: свой список найденных адаптеров.
-   */
-  const onConnect = () => {
-    if (!obd.supportsScan) {
-      obd.connectChooser();
-      return;
-    }
-    if (obd.demo) obd.setDemo(false); // из демо — сразу к реальному адаптеру
-    setPickerOpen(true);
-    void obd.scan();
-  };
+  /** Кнопка «Подключить»: системный выбор Web Bluetooth прямо из onClick (user gesture). */
+  const onConnect = () => obd.connectChooser();
 
   const page = (key: TabKey) => [styles.page, tab !== key && styles.hidden];
   const sub = (key: DashKey) => [styles.page, dash !== key && styles.hidden];
@@ -71,9 +58,6 @@ export default function DashboardScreen() {
     <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
       <View style={styles.pages}>
         <View style={page('dash')}>
-          <View style={styles.subNav}>
-            <Segmented options={DASH} value={dash} onChange={setDash} label="Разделы приборки" stretch />
-          </View>
           <View style={styles.pages}>
             <View style={sub('main')}>
               <MainScreen
@@ -102,19 +86,13 @@ export default function DashboardScreen() {
         </View>
       </View>
 
+      {tab === 'dash' ? (
+        <View style={styles.subNav}>
+          <Segmented options={DASH} value={dash} onChange={setDash} label="Разделы приборки" stretch />
+        </View>
+      ) : null}
       <TabBar tabs={TABS} active={tab} onChange={setTab} />
 
-      <DevicePicker
-        visible={pickerOpen}
-        scanning={obd.status === 'scanning'}
-        devices={obd.devices}
-        onRescan={() => void obd.scan()}
-        onClose={() => setPickerOpen(false)}
-        onSelect={(id) => {
-          setPickerOpen(false);
-          void obd.connectTo(id);
-        }}
-      />
     </SafeAreaView>
   );
 }
@@ -124,5 +102,6 @@ const styles = StyleSheet.create({
   pages: { flex: 1 },
   page: { ...StyleSheet.absoluteFillObject },
   hidden: { display: 'none' },
-  subNav: { paddingHorizontal: space.screen, paddingTop: 6, paddingBottom: 2 },
+  /** Переключатель разделов «Приборки» — над нижним таб-баром. */
+  subNav: { paddingHorizontal: space.screen, paddingVertical: 8, backgroundColor: colors.bg, borderTopWidth: 1, borderTopColor: colors.border },
 });

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { BleStatus, FoundDevice, getBleManager } from '../services/bleManager';
+import { storage } from '../utils/storage';
+import { BleStatus, getBleManager } from '../services/bleManager';
 import { MockObdService } from '../services/mockObdService';
 import { ObdPoller, ObdSnapshot } from '../services/obdPoller';
 import { TripComputer } from '../services/obdParser';
@@ -33,7 +33,6 @@ export function useObd() {
   const [status, setStatus] = useState<LinkStatus>('idle');
   const [statusInfo, setStatusInfo] = useState<string | undefined>();
   const [snapshot, setSnapshot] = useState<ObdSnapshot | undefined>();
-  const [devices, setDevices] = useState<FoundDevice[]>([]);
   const pollerRef = useRef<ObdPoller | undefined>(undefined);
   /** Канал, по которому идёт текущий опрос (симулятор или BLE) — для диагностики. */
   const transportRef = useRef<ObdTransport | undefined>(undefined);
@@ -77,7 +76,7 @@ export function useObd() {
   // Загрузка режима при старте
   useEffect(() => {
     (async () => {
-      const saved = await AsyncStorage.getItem(DEMO_KEY);
+      const saved = await storage.getItem(DEMO_KEY);
       const lastDev = await getBleManager().getLastDeviceId().catch(() => null);
       // Первый запуск без сохранённого адаптера — сразу демо.
       setDemoState(saved !== null ? saved === '1' : !lastDev);
@@ -98,21 +97,6 @@ export function useObd() {
     });
   }, [stopPoller, startPoller]);
 
-  const connectTo = useCallback(
-    async (id: string) => {
-      const ble = getBleManager();
-      try {
-        await ble.connect(id);
-        setStatus('initializing');
-        if (!pollerRef.current) await startPoller(ble);
-        setStatus('connected');
-      } catch (e) {
-        setStatus('error');
-        setStatusInfo(e instanceof Error ? e.message : String(e));
-      }
-    },
-    [startPoller],
-  );
 
   // Переключение режимов
   useEffect(() => {
@@ -189,7 +173,7 @@ export function useObd() {
     if (demo) {
       manualConnectRef.current = true;
       setDemoState(false);
-      void AsyncStorage.setItem(DEMO_KEY, '0');
+      void storage.setItem(DEMO_KEY, '0');
     }
     setStatus('scanning');
     setStatusInfo(undefined);
@@ -207,18 +191,9 @@ export function useObd() {
 
   const setDemo = useCallback((v: boolean) => {
     setDemoState(v);
-    void AsyncStorage.setItem(DEMO_KEY, v ? '1' : '0');
+    void storage.setItem(DEMO_KEY, v ? '1' : '0');
   }, []);
 
-  const scan = useCallback(async () => {
-    setDevices([]);
-    try {
-      await getBleManager().scan((d) => setDevices((prev) => (prev.some((p) => p.id === d.id) ? prev : [...prev, d])));
-    } catch (e) {
-      setStatus('error');
-      setStatusInfo(e instanceof Error ? e.message : String(e));
-    }
-  }, []);
 
   const disconnect = useCallback(async () => {
     stopPoller();
@@ -241,10 +216,6 @@ export function useObd() {
     status,
     statusInfo,
     snapshot,
-    devices,
-    supportsScan: getBleManager().supportsScan,
-    scan,
-    connectTo,
     connectChooser,
     disconnect,
     resetTrip,

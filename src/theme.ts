@@ -23,7 +23,7 @@ export const colors = {
   accentSoftBg: 'rgba(226,59,78,0.14)',
   accentSoftBorder: '#3A2228',
   warning: '#F5A524',
-  /** Зелёный статус (MIL не горит, монитор пройден) — системный green iOS. */
+  /** Зелёный статус (MIL не горит, монитор пройден) — системный зелёный Apple. */
   ok: '#30D158',
   okBg: 'rgba(48,209,88,0.10)',
   okBorder: 'rgba(48,209,88,0.35)',

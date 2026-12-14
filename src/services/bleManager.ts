@@ -1,17 +1,16 @@
 /// <reference types="web-bluetooth" />
 /**
  * BLE-канал к ELM327 (Vgate vLinker FD+) через стандартный Web Bluetooth (`navigator.bluetooth`).
- * Используется в веб-сборке / PWA (iPhone — браузер Bluefy, десктоп — Chrome/Edge).
- * Нативная сборка берёт bleManager.native.ts (react-native-ble-plx) — Metro выбирает файл по платформе.
+ * iPhone — браузер Bluefy, компьютер — Chrome/Edge.
  *
- * Поведение очереди совпадает с native-версией: команды строго по одной, следующая уходит только
- * после приглашения '>' от адаптера или по таймауту.
+ * Очередь команд: строго по одной, следующая уходит только после приглашения '>' от адаптера
+ * или по таймауту.
  */
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { BleStatus, FoundDevice, ObdBleApi } from './bleTypes';
+import { storage } from '../utils/storage';
+import { BleStatus, ObdBleApi } from './bleTypes';
 import { TransportTimeoutError } from './transport';
 
-export type { BleStatus, FoundDevice } from './bleTypes';
+export type { BleStatus } from './bleTypes';
 
 const LAST_DEVICE_KEY = 'mazda3obd.lastDeviceId';
 const DEFAULT_TIMEOUT_MS = 2500;
@@ -48,7 +47,6 @@ const asciiToBytes = (s: string) => Uint8Array.from(s, (ch) => ch.charCodeAt(0) 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export class ObdBleManager implements ObdBleApi {
-  readonly supportsScan = false;
 
   private device?: BluetoothDevice;
   private writeChar?: BluetoothRemoteGATTCharacteristic;
@@ -119,7 +117,7 @@ export class ObdBleManager implements ObdBleApi {
   }
 
   async getLastDeviceId(): Promise<string | null> {
-    return AsyncStorage.getItem(LAST_DEVICE_KEY);
+    return storage.getItem(LAST_DEVICE_KEY);
   }
 
   /**
@@ -160,7 +158,7 @@ export class ObdBleManager implements ObdBleApi {
       if (!dev.gatt) throw new Error('У устройства нет GATT-сервера');
       const server = await dev.gatt.connect();
       await this.resolveCharacteristics(server);
-      await AsyncStorage.setItem(LAST_DEVICE_KEY, dev.id);
+      await storage.setItem(LAST_DEVICE_KEY, dev.id);
       this.emit('connected', dev.name ?? dev.id);
     } catch (e) {
       this.cleanup();
@@ -270,16 +268,11 @@ export class ObdBleManager implements ObdBleApi {
   async forgetDevice(): Promise<void> {
     const dev = this.device;
     await this.disconnect();
-    await AsyncStorage.removeItem(LAST_DEVICE_KEY);
+    await storage.removeItem(LAST_DEVICE_KEY);
     await dev?.forget?.().catch(() => undefined);
   }
 
   /** Фонового сканирования в Web Bluetooth нет — только системный выбор (requestAndConnect). */
-  scan(_onFound: (d: FoundDevice) => void, _durationMs?: number): Promise<void> {
-    return Promise.reject(new Error('В браузере поиск идёт через системное окно выбора — нажмите «Подключить»'));
-  }
-
-  stopScan() {}
 
   // ───────────── очередь команд ─────────────
 

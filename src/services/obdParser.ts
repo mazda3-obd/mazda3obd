@@ -1,4 +1,4 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { storage } from '../utils/storage';
 import {
   AIR_FUEL_RATIO,
   FINAL_DRIVES,
@@ -171,7 +171,7 @@ const avg = (t: TripTotals) => (t.distanceKm >= MIN_DIST_FOR_AVG_KM ? (t.fuelL /
 
 /**
  * Интегрирует расход (л/ч) и скорость (км/ч) по реальной дельте времени
- * (метод трапеций). Текущая поездка и накопительные итоги сохраняются в AsyncStorage.
+ * (метод трапеций). Текущая поездка и накопительные итоги сохраняются в localStorage.
  */
 export class TripComputer {
   private trip: TripTotals = { fuelL: 0, distanceKm: 0 };
@@ -182,7 +182,7 @@ export class TripComputer {
 
   async load(): Promise<void> {
     try {
-      const raw = await AsyncStorage.getItem(STORAGE_KEY);
+      const raw = await storage.getItem(STORAGE_KEY);
       if (!raw) return;
       const s = JSON.parse(raw) as { trip?: TripTotals; total?: TripTotals; durationS?: number };
       if (s.trip) this.trip = s.trip;
@@ -198,7 +198,7 @@ export class TripComputer {
     if (!force && now - this.lastSave < 10_000) return;
     this.lastSave = now;
     try {
-      await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify({ trip: this.trip, total: this.total, durationS: this.durationS }));
+      await storage.setItem(STORAGE_KEY, JSON.stringify({ trip: this.trip, total: this.total, durationS: this.durationS }));
     } catch {
       // запись в хранилище не критична
     }

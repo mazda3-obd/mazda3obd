@@ -1,11 +1,5 @@
 node_modules/
 .expo/
-ios/
-android/
-dist/
+web/
 *.log
 .DS_Store
-web/
-Программа/
-*.app/
-*.mobileprovision

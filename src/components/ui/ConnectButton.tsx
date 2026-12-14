@@ -1,5 +1,4 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text } from 'react-native';
 import { colors } from '../../theme';
 
 export interface ConnectButtonProps {
@@ -8,24 +7,33 @@ export interface ConnectButtonProps {
   onPress: () => void;
 }
 
-/** Native: обычный Pressable. Веб-версия — ConnectButton.web.tsx (настоящий <button onClick>). */
+/**
+ * Кнопка подключения — настоящий DOM <button> с onClick. Web Bluetooth требует, чтобы
+ * navigator.bluetooth.requestDevice() вызывался синхронно из обработчика жеста пользователя;
+ * прямой onClick гарантирует это в Bluefy и Chrome (без промежуточной логики Pressable).
+ */
 export function ConnectButton({ label, variant, onPress }: ConnectButtonProps) {
   return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      style={({ pressed }) => [styles.btn, { backgroundColor: variant === 'primary' ? colors.accent : colors.track }, pressed && { opacity: 0.8 }]}
+    <button
+      type="button"
+      onClick={() => onPress()}
+      style={{
+        height: 44,
+        minWidth: 44,
+        padding: '0 16px',
+        borderRadius: 14,
+        border: 0,
+        background: variant === 'primary' ? colors.accent : colors.track,
+        color: colors.white,
+        fontFamily: '-apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif',
+        fontSize: 14,
+        fontWeight: 700,
+        cursor: 'pointer',
+        flexShrink: 0,
+        WebkitTapHighlightColor: 'transparent',
+      }}
     >
-      <Text style={styles.text}>{label}</Text>
-    </Pressable>
+      {label}
+    </button>
   );
 }
-
-export const connectButtonStyles = StyleSheet.create({
-  btn: { height: 44, minWidth: 44, paddingHorizontal: 16, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
-});
-
-const styles = StyleSheet.create({
-  btn: connectButtonStyles.btn,
-  text: { fontSize: 14, fontWeight: '700', color: colors.white },
-});

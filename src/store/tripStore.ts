@@ -1,5 +1,3 @@
-import { Platform } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
 import { createJSONStorage, persist, StateStorage } from 'zustand/middleware';
 
@@ -68,7 +66,7 @@ export const TRIP_RULES = {
   maxHistory: 1000,
 };
 
-// ───────────── Хранилище: localStorage в вебе, AsyncStorage в native ─────────────
+// ───────────── Хранилище: localStorage браузера ─────────────
 
 const webStorage: StateStorage = {
   getItem: (k) => (typeof localStorage === 'undefined' ? null : localStorage.getItem(k)),
@@ -79,8 +77,6 @@ const webStorage: StateStorage = {
     if (typeof localStorage !== 'undefined') localStorage.removeItem(k);
   },
 };
-
-export const platformStorage: StateStorage = Platform.OS === 'web' ? webStorage : AsyncStorage;
 
 // ───────────── Чистые функции (покрываются тестами без React) ─────────────
 
@@ -261,7 +257,7 @@ export const useTripStore = create<TripState>()(
     {
       name: 'mazda3obd.trips.v1',
       version: 1,
-      storage: createJSONStorage(() => platformStorage),
+      storage: createJSONStorage(() => webStorage),
       partialize: (s) => ({ fuelPriceUah: s.fuelPriceUah, history: s.history, active: s.active }),
     },
   ),

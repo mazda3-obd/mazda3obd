@@ -3,80 +3,8 @@
     "name": "Mazda3 OBD",
     "slug": "mazda3-obd",
     "version": "0.1.0",
-    "orientation": "portrait",
     "userInterfaceStyle": "dark",
     "backgroundColor": "#0B0B0D",
-    "ios": {
-      "bundleIdentifier": "com.ruslan.mazda3obd",
-      "supportsTablet": false,
-      "infoPlist": {
-        "NSBluetoothAlwaysUsageDescription": "Приложению нужен Bluetooth для подключения к OBD-II адаптеру vLinker и чтения данных автомобиля Mazda 3.",
-        "NSBluetoothPeripheralUsageDescription": "Приложению нужен Bluetooth для обмена данными с OBD-II адаптером vLinker.",
-        "UIBackgroundModes": [
-          "bluetooth-central"
-        ]
-      }
-    },
-    "android": {
-      "package": "com.ruslan.mazda3obd",
-      "permissions": [
-        "android.permission.BLUETOOTH_SCAN",
-        "android.permission.BLUETOOTH_CONNECT",
-        "android.permission.ACCESS_FINE_LOCATION"
-      ]
-    },
-    "plugins": [
-      [
-        "react-native-ble-plx",
-        {
-          "isBackgroundEnabled": true,
-          "modes": [
-            "central"
-          ],
-          "neverForLocation": true,
-          "bluetoothAlwaysPermission": "Приложению нужен Bluetooth для подключения к OBD-II адаптеру vLinker и чтения данных автомобиля Mazda 3."
-        }
-      ],
-      [
-        "expo-build-properties",
-        {
-          "ios": {
-            "deploymentTarget": "15.1"
-          },
-          "android": {
-            "minSdkVersion": 24
-          }
-        }
-      ],
-      "expo-dev-client",
-      [
-        "./plugins/withPodsDeploymentTarget",
-        {
-          "target": "15.1"
-        }
-      ],
-      "./plugins/withUISceneLifecycle",
-      [
-        "./plugins/withImageAssets",
-        {
-          "images": [
-            {
-              "name": "CarSide",
-              "file": "assets/images/CarSide.png"
-            },
-            {
-              "name": "CarTop",
-              "file": "assets/images/CarTop.jpg"
-            },
-            {
-              "name": "MazdaLogo",
-              "file": "assets/images/MazdaLogo.png"
-            }
-          ]
-        }
-      ]
-    ],
-    "icon": "./assets/images/icon.png",
     "web": {
       "bundler": "metro",
       "output": "single",

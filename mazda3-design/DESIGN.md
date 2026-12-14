@@ -1,7 +1,7 @@
 # Mazda 3 — телеметрия: спецификация редизайна
 
 Источник: дизайн-холст «Mazda 3 — телеметрия» (Claude Design).
-Цель: переписать UI iOS-приложения (SwiftUI) по этому дизайну. **Логику BLE / OBD-II (vLinker FD+), опрос, расчёты расхода и сброс — не трогать, меняется только интерфейс.**
+Цель: UI веб-приложения (PWA) по этому дизайну. **Логику BLE / OBD-II (vLinker FD+), опрос, расчёты расхода и сброс — не трогать, меняется только интерфейс.**
 
 ## Что в папке
 
@@ -9,9 +9,9 @@
 |---|---|
 | `screens/01-Main.png`, `02-Tires.png`, `03-Engine.png` | Эталонные превью экранов (390×844 pt, @3x). Шрифт на превью — Inter как замена Manrope. |
 | `html/*.dc.html` | Исходная вёрстка экранов (HTML + inline-стили) — точные размеры, отступы, цвета. Синтаксис `{{ name }}` — подставляемые значения, `<sc-for>` — цикл. |
-| `assets/car-side.webp` | Mazda 3 сбоку, прозрачный фон → `CarSide` в Assets (можно сконвертировать в PNG). |
-| `assets/car-top.jpg` | Mazda 3 сверху, фон `#18181A` → `CarTop`. |
-| `assets/mazda-logo.png` | Логотип → `MazdaLogo`. |
+| `assets/car-side.webp` | Mazda 3 сбоку, прозрачный фон → `assets/images/CarSide.png`. |
+| `assets/car-top.jpg` | Mazda 3 сверху, фон `#18181A` → `assets/images/CarTop.jpg`. |
+| `assets/mazda-logo.png` | Логотип → `assets/images/MazdaLogo.png`. |
 
 ## Навигация
 
@@ -50,7 +50,7 @@
 | `offline` | `#5A5A63` | точка «не подключено» |
 
 ### Шрифт
-Manrope (Google Fonts, поддерживает кириллицу; добавить .ttf в проект и в Info.plist `UIAppFonts`). Если не хочется подключать — SF Pro Rounded/SF Pro с теми же весами.
+Manrope (Google Fonts, поддерживает кириллицу; подключается через CSS @font-face). Если не хочется подключать — системный шрифт (SF Pro на Apple-устройствах) с теми же весами.
 Все цифры — моноширинные (`.monospacedDigit()`), чтобы значения не «прыгали» при обновлении.
 
 | Роль | Размер / вес |

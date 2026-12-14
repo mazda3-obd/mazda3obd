@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { storage } from '../utils/storage';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { images } from '../assets/images';
 import { Icon } from '../components/ui/Icon';
@@ -204,11 +204,11 @@ export function TiresScreen({ snapshot }: { snapshot: ObdSnapshot }) {
   const [unit, setUnit] = useState<Unit>('bar');
 
   useEffect(() => {
-    AsyncStorage.getItem(UNIT_KEY).then((v) => v === 'psi' && setUnit('psi'), () => undefined);
+    storage.getItem(UNIT_KEY).then((v) => v === 'psi' && setUnit('psi'), () => undefined);
   }, []);
   const changeUnit = (u: Unit) => {
     setUnit(u);
-    void AsyncStorage.setItem(UNIT_KEY, u);
+    void storage.setItem(UNIT_KEY, u);
   };
 
   const wheels = analyze(snapshot.tpms);
