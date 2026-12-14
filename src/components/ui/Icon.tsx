@@ -10,7 +10,7 @@ interface Props {
   strokeWidth?: number;
 }
 
-/** Иконки в стиле SF Symbols, контуры взяты из html/*.dc.html дизайна. */
+/** Иконки в стиле SF Symbols. */
 export function Icon({ name, size = 24, color, strokeWidth = 2 }: Props) {
   const common = { stroke: color, strokeWidth, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, fill: 'none' };
   return (

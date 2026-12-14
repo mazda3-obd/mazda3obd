@@ -1,6 +1,6 @@
 import { TextStyle } from 'react-native';
 
-/** Токены из mazda3-design/DESIGN.md. */
+/** Токены дизайна: тёмная тема, акцент Mazda. */
 export const colors = {
   bg: '#0B0B0D',
   card: '#141417',

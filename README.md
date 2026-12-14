@@ -37,7 +37,7 @@ src/store/maintenanceStore.ts   — регламент ТО: пробег, ра�
 src/hooks/useObd.ts             — состояние подключения и опроса
 src/screens/                    — Приборка (Езда / Шины / Двигатель), Поездки, Уход, Диагностика
 src/components/                 — UI-компоненты, плашка текущей поездки
-src/theme.ts                    — токены дизайна (mazda3-design/DESIGN.md) и пороги UI
+src/theme.ts                    — токены дизайна и пороги UI
 public/                         — index.html, manifest.json, sw.js, иконки
 ```
 
