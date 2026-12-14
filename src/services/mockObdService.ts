@@ -158,6 +158,14 @@ export class MockObdService implements ObdTransport {
     if (c.startsWith('AT')) return 'OK';
 
     if (c.startsWith('1902')) return this.udsDtc(c);
+    const sup = this.supportedPids(c);
+    if (sup !== undefined) return sup;
+    if (c === '3E00') {
+      // Tester Present: отвечают двигатель, АКПП, AWD, приборка и ABS.
+      const alive = ['PCM', 'TCM', 'AWD', 'IC'].includes(this.header) || this.rawTx === ABS_TX;
+      if (!alive) return 'NO DATA';
+      return (this.headers ? this.isoTp(rxFor(this.rawTx), [0x7e, 0x00]) : ['7E00']).join('\r');
+    }
     const diag = this.diagnostics(c);
     if (diag !== undefined) return diag;
 
@@ -184,6 +192,28 @@ export class MockObdService implements ObdTransport {
     if (data === undefined) return 'NO DATA';
     const prefix = (parseInt(c.slice(0, 2), 16) + 0x40).toString(16).toUpperCase() + c.slice(2);
     return prefix + data;
+  }
+
+  /** Mode 01 PID 00/20/40…: битовая карта поддерживаемых PID (двигатель; АКПП — только 01). */
+  private supportedPids(c: string): string | undefined {
+    const m = c.match(/^01([02468ACE]0)$/);
+    if (!m) return undefined;
+    if (this.header !== 'BROADCAST' && this.header !== 'PCM') return 'NO DATA';
+    const base = parseInt(m[1], 16);
+    const own = [0x01, 0xa6, ...PIDS.filter((p) => p.command.startsWith('01')).map((p) => parseInt(p.command.slice(2), 16))];
+    const inRange = own.filter((x) => x > base && x <= base + 0x20);
+    if (own.some((x) => x > base + 0x20)) inRange.push(base + 0x20);
+    if (inRange.length === 0) return 'NO DATA';
+    const bits = [0, 0, 0, 0];
+    for (const x of inRange) {
+      const i = x - base - 1;
+      bits[i >> 3] |= 0x80 >> (i & 7);
+    }
+    const pcm = [0x41, base, ...bits];
+    if (!this.headers) return hex(0x41) + hex(base) + bits.map((b) => hex(b)).join('');
+    const lines = this.isoTp('7E8', pcm);
+    if (base === 0) lines.push(...this.isoTp('7E9', [0x41, 0x00, 0x80, 0x00, 0x00, 0x00]));
+    return lines.join('\r');
   }
 
   // ───────────── Диагностика ─────────────

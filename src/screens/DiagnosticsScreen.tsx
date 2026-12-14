@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SensorLogCard } from '../components/SensorLogCard';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { Icon } from '../components/ui/Icon';
@@ -345,6 +346,8 @@ export function DiagnosticsScreen({ runExclusive, linkReady, voltage }: Props) {
           (permanent) коды сбросом не удаляются — блок снимает их сам после успешной проверки. Коды ABS, AWD, кузова и других блоков
           (UDS) этой кнопкой не стираются.
         </Text>
+
+        <SensorLogCard runExclusive={runExclusive} linkReady={linkReady && !busy} />
       </View>
     </ScrollView>
   );
