@@ -34,6 +34,8 @@ export interface ActiveTrip {
   maxSpeedKmh: number;
   maxTransmissionTempC: number | null;
   maxAwdRearPercent: number | null;
+  /** Поездка из демо-симулятора: показывается вживую, но в журнал не сохраняется. */
+  demo?: boolean;
 }
 
 /** Один снимок телеметрии для журнала. */
@@ -44,6 +46,8 @@ export interface TripSample {
   fuelLh?: number;
   atfTempC?: number;
   awdRearPct?: number;
+  /** Снимок из демо-симулятора. */
+  demo?: boolean;
 }
 
 // ───────────── Пороги ─────────────
@@ -170,7 +174,8 @@ export const useTripStore = create<TripState>()(
         const s = isValidAtfTemp(sample.atfTempC) ? sample : { ...sample, atfTempC: undefined };
 
         // Восстановление после перезапуска / долгого обрыва: закрываем «зависшую» поездку.
-        if (active && s.t - active.lastDataAt > TRIP_RULES.noDataMs) {
+        // Смена источника (демо ↔ машина) тоже закрывает текущую: демо-поездка при этом отбрасывается.
+        if (active && (s.t - active.lastDataAt > TRIP_RULES.noDataMs || !!active.demo !== !!s.demo)) {
           get().finishTrip(active.lastDataAt);
           return get().ingest(s);
         }
@@ -198,6 +203,7 @@ export const useTripStore = create<TripState>()(
               maxSpeedKmh: s.speedKmh ?? 0,
               maxTransmissionTempC: s.atfTempC ?? null,
               maxAwdRearPercent: s.awdRearPct ?? null,
+              ...(s.demo ? { demo: true } : {}),
             },
           });
           rpmAboveSince = null;
@@ -250,7 +256,7 @@ export const useTripStore = create<TripState>()(
         rpmZeroSince = null;
         if (!active) return null;
         const record = toRecord(active, endTime ?? Date.now(), fuelPriceUah);
-        const keep = record.distanceKm >= TRIP_RULES.minDistanceKm;
+        const keep = !active.demo && record.distanceKm >= TRIP_RULES.minDistanceKm;
         set({ active: null, history: keep ? [record, ...history].slice(0, TRIP_RULES.maxHistory) : history });
         return keep ? record : null;
       },

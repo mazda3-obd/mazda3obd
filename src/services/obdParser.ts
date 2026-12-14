@@ -189,7 +189,11 @@ export class TripComputer {
   private last?: { t: number; lph: number; speed: number };
   private lastSave = 0;
 
+  /** persist = false — счётчики только в памяти (демо-симулятор не трогает реальный расход). */
+  constructor(private readonly persist = true) {}
+
   async load(): Promise<void> {
+    if (!this.persist) return;
     try {
       const raw = await storage.getItem(STORAGE_KEY);
       if (!raw) return;
@@ -203,6 +207,7 @@ export class TripComputer {
   }
 
   private async save(force = false): Promise<void> {
+    if (!this.persist) return;
     const now = Date.now();
     if (!force && now - this.lastSave < 10_000) return;
     this.lastSave = now;

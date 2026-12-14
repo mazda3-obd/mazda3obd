@@ -9,6 +9,35 @@ import { useMaintenanceStore } from '../store/maintenanceStore';
 import { useTripStore } from '../store/tripStore';
 
 const DEMO_KEY = 'mazda3obd.demoMode';
+/** Последний снимок с машины — показывается, пока адаптер не подключён. */
+const LAST_KEY = 'mazda3obd.lastSnapshot.v1';
+const LAST_SAVE_MS = 5_000;
+
+/** Для хранения: без мгновенных значений, которые без связи вводят в заблуждение. */
+function toSaved(s: ObdSnapshot): ObdSnapshot {
+  const { speed, rpm, ...values } = s.values;
+  void speed;
+  void rpm;
+  return {
+    ...s,
+    values,
+    gear: undefined,
+    gearSource: 'none',
+    tcc: undefined,
+    cycleMs: undefined,
+    awd: { ...s.awd, rearPct: undefined, frontPct: undefined, currentA: undefined },
+    fuel: { ...s.fuel, instant: undefined },
+  };
+}
+
+function loadSaved(raw: string | null): ObdSnapshot | undefined {
+  try {
+    const s = raw ? (JSON.parse(raw) as ObdSnapshot) : undefined;
+    return s && typeof s.updatedAt === 'number' && s.values && s.fuel && s.tpms && s.awd ? s : undefined;
+  } catch {
+    return undefined;
+  }
+}
 const UI_THROTTLE_MS = 200;
 
 export type LinkStatus = BleStatus | 'initializing' | 'demo';
@@ -34,6 +63,7 @@ function feedTripLog(s: ObdSnapshot, demo: boolean) {
     fuelLh: s.fuel.instant?.litersPerHour,
     atfTempC: s.values.atfTemp,
     awdRearPct: s.awd.rearPct,
+    demo,
   });
 }
 
@@ -42,6 +72,10 @@ export function useObd() {
   const [status, setStatus] = useState<LinkStatus>('idle');
   const [statusInfo, setStatusInfo] = useState<string | undefined>();
   const [snapshot, setSnapshot] = useState<ObdSnapshot | undefined>();
+  const [saved, setSaved] = useState<ObdSnapshot | undefined>();
+  /** Последний реальный снимок, ещё не записанный в хранилище. */
+  const pendingRef = useRef<ObdSnapshot | undefined>(undefined);
+  const lastSaveRef = useRef(0);
   const pollerRef = useRef<ObdPoller | undefined>(undefined);
   /** Канал, по которому идёт текущий опрос (симулятор или BLE) — для диагностики. */
   const transportRef = useRef<ObdTransport | undefined>(undefined);
@@ -52,18 +86,30 @@ export function useObd() {
   const demoRef = useRef<boolean | undefined>(undefined);
   demoRef.current = demo;
 
+  const flushSaved = useCallback(() => {
+    const s = pendingRef.current;
+    if (!s) return;
+    pendingRef.current = undefined;
+    lastSaveRef.current = Date.now();
+    const v = toSaved(s);
+    setSaved(v);
+    void storage.setItem(LAST_KEY, JSON.stringify(v)).catch(() => undefined);
+  }, []);
+
   const stopPoller = useCallback(() => {
+    flushSaved();
     pollerRef.current?.stop();
     pollerRef.current = undefined;
     transportRef.current = undefined;
-  }, []);
+  }, [flushSaved]);
 
   const startPoller = useCallback(
     async (transport: ConstructorParameters<typeof ObdPoller>[0]) => {
       stopPoller();
       // Ссылку выставляем до await, чтобы параллельный вызов увидел, что опрос уже запускается.
       const demo = transport instanceof MockObdService;
-      const p = new ObdPoller(transport, trip, { persistAwd: !demo });
+      // Демо считает расход на своём счётчике в памяти — общий средний и запас хода не портятся.
+      const p = new ObdPoller(transport, demo ? new TripComputer(false) : trip, { persistAwd: !demo });
       pollerRef.current = p;
       transportRef.current = transport;
       await tripLoaded;
@@ -71,6 +117,10 @@ export function useObd() {
       p.onSnapshot((s) => {
         feedTripLog(s, demo);
         const now = Date.now();
+        if (!demo) {
+          pendingRef.current = s;
+          if (now - lastSaveRef.current >= LAST_SAVE_MS) flushSaved();
+        }
         if (now - lastUi.current >= UI_THROTTLE_MS) {
           lastUi.current = now;
           setSnapshot(s);
@@ -80,12 +130,13 @@ export function useObd() {
       setSnapshot(p.snapshot());
       await p.start();
     },
-    [stopPoller],
+    [stopPoller, flushSaved],
   );
 
-  // Загрузка режима при старте
+  // Загрузка режима и последних данных при старте
   useEffect(() => {
     (async () => {
+      setSaved(loadSaved(await storage.getItem(LAST_KEY).catch(() => null)));
       const saved = await storage.getItem(DEMO_KEY);
       const lastDev = await getBleManager().getLastDeviceId().catch(() => null);
       // Первый запуск без сохранённого адаптера — сразу демо.
@@ -147,6 +198,18 @@ export function useObd() {
   }, [demo, startPoller, stopPoller]);
 
   useEffect(() => () => stopPoller(), [stopPoller]);
+
+  // Закрытие вкладки / уход в фон — дописываем последний снимок.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onHide = () => flushSaved();
+    window.addEventListener('pagehide', onHide);
+    document.addEventListener('visibilitychange', onHide);
+    return () => {
+      window.removeEventListener('pagehide', onHide);
+      document.removeEventListener('visibilitychange', onHide);
+    };
+  }, [flushSaved]);
 
   // Блок не отдаёт пробег (01A6) — к последнему известному прибавляется каждая завершённая поездка.
   useEffect(
@@ -237,6 +300,8 @@ export function useObd() {
     status,
     statusInfo,
     snapshot,
+    /** Последние данные с машины, когда живых нет (не в демо). */
+    savedSnapshot: !demo && !snapshot ? saved : undefined,
     connectChooser,
     disconnect,
     resetTrip,

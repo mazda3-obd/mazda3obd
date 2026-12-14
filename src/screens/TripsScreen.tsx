@@ -155,7 +155,11 @@ function ActiveTripCard() {
         <LiveTile label="Л/100 км" value={fmtNum(avg, 1)} />
       </View>
       <View style={styles.liveFoot}>
-        <Text style={[styles.foot, { flex: 1 }]}>Сохранится в журнал через {TRIP_RULES.stopHoldMs / 1000} с после остановки двигателя</Text>
+        <Text style={[styles.foot, { flex: 1 }]}>
+          {active.demo
+            ? 'Демо-поездка — в журнал не сохраняется'
+            : `Сохранится в журнал через ${TRIP_RULES.stopHoldMs / 1000} с после остановки двигателя`}
+        </Text>
         <Button label="Завершить" small variant="ghost" onPress={finish} a11y="Завершить поездку сейчас и сохранить в журнал" />
       </View>
     </View>

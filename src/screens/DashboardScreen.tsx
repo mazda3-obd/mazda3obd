@@ -47,12 +47,13 @@ export default function DashboardScreen() {
   const obd = useObd();
   const [tab, setTab] = useState<TabKey>('dash');
   const [dash, setDash] = useState<DashKey>('main');
-  const s = obd.snapshot ?? EMPTY;
+  const s = obd.snapshot ?? obd.savedSnapshot ?? EMPTY;
 
   const link: LinkProps = {
     status: obd.status,
     statusInfo: obd.statusInfo,
     demo: obd.demo,
+    savedAt: obd.savedSnapshot?.updatedAt,
     onDemoChange: obd.setDemo,
     // Кнопка «Подключить»: системный выбор Web Bluetooth прямо из onClick (user gesture).
     onConnect: () => obd.connectChooser(),

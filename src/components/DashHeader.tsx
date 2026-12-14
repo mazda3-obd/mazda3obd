@@ -9,12 +9,21 @@ export interface LinkProps {
   status: LinkStatus;
   statusInfo?: string;
   demo: boolean;
+  /** Время последних сохранённых данных, если показываются они (адаптер не на связи). */
+  savedAt?: number;
   onDemoChange: (v: boolean) => void;
   onConnect: () => void;
   onDisconnect: () => void;
 }
 
-function connectionView(status: LinkStatus, demo: boolean, info?: string) {
+function savedLabel(t: number) {
+  const d = new Date(t);
+  const hm = d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+  if (d.toDateString() === new Date().toDateString()) return `Данные от ${hm}`;
+  return `Данные от ${d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' }).replace('.', '')}, ${hm}`;
+}
+
+function connectionView(status: LinkStatus, demo: boolean, info?: string, savedAt?: number) {
   if (demo) return { dot: colors.warning, title: 'Демо-режим', action: 'connect' as const };
   switch (status) {
     case 'connected':
@@ -30,13 +39,13 @@ function connectionView(status: LinkStatus, demo: boolean, info?: string) {
     case 'disconnected':
       return { dot: colors.accentText, title: info ?? 'Связь потеряна', action: 'connect' as const };
     default:
-      return { dot: colors.offline, title: 'Офлайн', action: 'connect' as const };
+      return { dot: colors.offline, title: savedAt ? savedLabel(savedAt) : 'Офлайн', action: 'connect' as const };
   }
 }
 
 /** Шапка «Приборки»: капсула статуса с кнопкой «Подключить» и капсула «Демо». */
 export function DashHeader(p: LinkProps) {
-  const v = connectionView(p.status, p.demo, p.statusInfo);
+  const v = connectionView(p.status, p.demo, p.statusInfo, p.savedAt);
   return (
     <View style={styles.row}>
       <View style={styles.status} accessible={false}>
