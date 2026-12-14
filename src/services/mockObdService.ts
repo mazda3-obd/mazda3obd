@@ -1,9 +1,11 @@
 import {
+  ABS_TX,
   ECUS,
   EcuId,
   FINAL_DRIVES,
   GEAR_BYTE_MAP,
   GEAR_RATIOS,
+  AWD_PROBE_PIDS,
   PIDS,
   TCC_BYTE_MAP,
   TccState,
@@ -164,6 +166,11 @@ export class MockObdService implements ObdTransport {
       const v = Math.round(this.s.odoKm * 10);
       return '41A6' + [v >>> 24, (v >> 16) & 0xff, (v >> 8) & 0xff, v & 0xff].map((b) => b.toString(16).toUpperCase().padStart(2, '0')).join('');
     }
+    // Блок AWD (7B7): из кандидатов автоподбора отвечает только 221E22 — ток соленоида, мА.
+    if ((AWD_PROBE_PIDS as readonly string[]).includes(c)) {
+      if (this.header !== 'AWD' || c !== '221E22') return 'NO DATA';
+      return '621E22' + hex(this.awdCurrent() * 1000, 2);
+    }
     const def = PIDS.find((p) => p.command === c);
     if (!def) return 'NO DATA';
     // Mode 01 отвечает только на broadcast/PCM, UDS — только свой блок (TCM дублирует PCM).
@@ -226,7 +233,8 @@ export class MockObdService implements ObdTransport {
     const tx = this.rawTx;
     const rec = (code: string, ftb: number, status: number) => [...encodeDtc(code), ftb, status];
     let data: number[] | undefined;
-    if (tx === ECUS.AWD.tx) data = [0x59, 0x02, 0xff, ...rec('U0100', 0x00, 0x28), ...rec('U0401', 0x68, 0x24)];
+    if (tx === ABS_TX) data = [0x59, 0x02, 0xff, ...rec('U0100', 0x00, 0x28), ...rec('U0401', 0x68, 0x24)];
+    else if (tx === ECUS.AWD.tx) data = [0x59, 0x02, 0xff];
     else if (tx === ECUS.IC.tx) data = [0x59, 0x02, 0xff];
     else if (tx === '726') data = c === '19020D' ? [0x7f, 0x19, 0x31] : [0x59, 0x02, 0xff];
     if (!data) return 'NO DATA';
@@ -294,8 +302,8 @@ export class MockObdService implements ObdTransport {
   }
 
   private awdCurrent() {
-    // Ток соленоида муфты ~ пропорционален степени блокировки (0..~2.6 А).
-    return clamp(0.05 + (this.s.awdDuty / 100) * 2.6 * 2 + noise(0.02), 0, 3);
+    // Ток соленоида ~ доле задней оси: 0–50 % назад ↔ 0–2.5 А.
+    return clamp((this.s.awdDuty / 50) * 2.5 + noise(0.01), 0, 2.5);
   }
 
   // ───────────── физика ─────────────

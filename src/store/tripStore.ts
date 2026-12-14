@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist, StateStorage } from 'zustand/middleware';
+import { isValidAtfTemp } from '../config/mazdaPids';
 
 /**
  * Журнал поездок: автозапись по оборотам, интегрирование пробега и расхода,
@@ -82,6 +83,9 @@ const webStorage: StateStorage = {
 
 export const avgL100 = (fuelL: number, km: number): number | null => (km >= TRIP_RULES.minDistanceKm ? (fuelL / km) * 100 : null);
 
+/** Пик температуры АКПП: заглушки и значения вне −40…+180 °C не учитываются. */
+const atfOrNull = (v: number | null | undefined): number | null => (isValidAtfTemp(v) ? v : null);
+
 const maxOpt = (a: number | null, b: number | undefined) => (b === undefined || !Number.isFinite(b) ? a : a === null ? b : Math.max(a, b));
 
 export function toRecord(a: ActiveTrip, endTime: number, priceUah: number): TripRecord {
@@ -161,8 +165,9 @@ export const useTripStore = create<TripState>()(
         if (Number.isFinite(price) && price > 0 && price < 1000) set({ fuelPriceUah: Math.round(price * 100) / 100 });
       },
 
-      ingest(s) {
+      ingest(sample) {
         const { active } = get();
+        const s = isValidAtfTemp(sample.atfTempC) ? sample : { ...sample, atfTempC: undefined };
 
         // Восстановление после перезапуска / долгого обрыва: закрываем «зависшую» поездку.
         if (active && s.t - active.lastDataAt > TRIP_RULES.noDataMs) {
@@ -256,7 +261,16 @@ export const useTripStore = create<TripState>()(
     }),
     {
       name: 'mazda3obd.trips.v1',
-      version: 1,
+      /** v2: очищены пики АКПП из-за беззнакового разбора (6514 °C на холодной машине). */
+      version: 2,
+      migrate: (persisted, version) => {
+        const st = persisted as Partial<Pick<TripState, 'fuelPriceUah' | 'history' | 'active'>>;
+        if (version < 2) {
+          st.history = (st.history ?? []).map((t) => ({ ...t, maxTransmissionTempC: atfOrNull(t.maxTransmissionTempC) }));
+          if (st.active) st.active = { ...st.active, maxTransmissionTempC: atfOrNull(st.active.maxTransmissionTempC) };
+        }
+        return st as TripState;
+      },
       storage: createJSONStorage(() => webStorage),
       partialize: (s) => ({ fuelPriceUah: s.fuelPriceUah, history: s.history, active: s.active }),
     },

@@ -3,6 +3,7 @@
  * Импорт полностью заменяет эти данные содержимым файла.
  */
 import { MaintenanceItem, OdometerSource, ServiceRecord, useMaintenanceStore } from '../store/maintenanceStore';
+import { isValidAtfTemp } from '../config/mazdaPids';
 import { TRIP_RULES, TripRecord, useTripStore } from '../store/tripStore';
 
 export const BACKUP_APP = 'mazda3obd';
@@ -87,7 +88,7 @@ function readTrip(v: unknown): TripRecord | null {
     avgConsumptionL100km: numOrNull(v.avgConsumptionL100km),
     costUah: isNum(v.costUah) ? v.costUah : 0,
     maxSpeedKmh: isNum(v.maxSpeedKmh) ? v.maxSpeedKmh : 0,
-    maxTransmissionTempC: numOrNull(v.maxTransmissionTempC),
+    maxTransmissionTempC: isValidAtfTemp(numOrNull(v.maxTransmissionTempC)) ? (v.maxTransmissionTempC as number) : null,
     maxAwdRearPercent: numOrNull(v.maxAwdRearPercent),
   };
 }

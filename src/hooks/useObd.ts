@@ -62,12 +62,12 @@ export function useObd() {
     async (transport: ConstructorParameters<typeof ObdPoller>[0]) => {
       stopPoller();
       // Ссылку выставляем до await, чтобы параллельный вызов увидел, что опрос уже запускается.
-      const p = new ObdPoller(transport, trip);
+      const demo = transport instanceof MockObdService;
+      const p = new ObdPoller(transport, trip, { persistAwd: !demo });
       pollerRef.current = p;
       transportRef.current = transport;
       await tripLoaded;
       if (pollerRef.current !== p) return; // за время ожидания запустили другой опрос
-      const demo = transport instanceof MockObdService;
       p.onSnapshot((s) => {
         feedTripLog(s, demo);
         const now = Date.now();

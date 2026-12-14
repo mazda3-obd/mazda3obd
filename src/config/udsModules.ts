@@ -1,4 +1,4 @@
-import { ECUS, rxFor } from './mazdaPids';
+import { ABS_TX, ECUS, rxFor } from './mazdaPids';
 
 /**
  * Блоки Mazda 3 BP на HS-CAN, у которых читаем коды по UDS (0x19 ReadDTCInformation, 02 — по маске статуса).
@@ -15,7 +15,8 @@ export interface UdsModule {
 }
 
 const RAW: { tx: string; name: string }[] = [
-  { tx: ECUS.AWD.tx, name: 'ABS / DSC · i-Activ AWD' },
+  { tx: ABS_TX, name: 'ABS / DSC' },
+  { tx: ECUS.AWD.tx, name: 'i-Activ AWD (полный привод)' },
   { tx: ECUS.IC.tx, name: 'Приборная панель (IC) · TPMS' },
   { tx: '726', name: 'Блок кузова (BCM)' },
   { tx: '730', name: 'Электроусилитель руля (EPS)' },

@@ -1,4 +1,11 @@
 import {
+  AWD_PID_STORAGE_KEY,
+  AWD_PROBE_PIDS,
+  AWD_REPROBE_MS,
+  AwdPidChoice,
+  awdKindFor,
+  awdPidDef,
+  awdRearPct,
   ECU_ORDER,
   ECUS,
   EcuId,
@@ -19,10 +26,12 @@ import {
   decodeGearByte,
   decodePid,
   decodeTcc,
+  extractPayload,
   fuelLiters,
   gearFromRatio,
   InstantFuel,
   instantConsumption,
+  isAnsweredWithoutValue,
   kpaToBar,
   kpaToPsi,
   parseVoltage,
@@ -30,6 +39,7 @@ import {
   TripSnapshot,
 } from './obdParser';
 import { ObdTransport } from './transport';
+import { storage } from '../utils/storage';
 
 export interface WheelData {
   pressureBar?: number;
@@ -44,7 +54,15 @@ export interface ObdSnapshot {
   gear?: string;
   gearSource: 'uds' | 'calc' | 'none';
   tcc?: TccState;
-  awd: { rearPct?: number; frontPct?: number; currentA?: number; oilTempC?: number; overheat: boolean };
+  awd: {
+    rearPct?: number;
+    frontPct?: number;
+    currentA?: number;
+    oilTempC?: number;
+    overheat: boolean;
+    /** PID блока AWD, найденный автоподбором (например 221E22). */
+    pid?: string;
+  };
   fuel: {
     instant?: InstantFuel;
     levelPct?: number;
@@ -69,6 +87,23 @@ interface PidState {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+export interface PollerOptions {
+  /** Запоминать найденный PID AWD в localStorage (не для симулятора). */
+  persistAwd?: boolean;
+}
+
+function readSavedAwd(raw: string | null): AwdPidChoice | undefined {
+  try {
+    const v = raw ? (JSON.parse(raw) as Partial<AwdPidChoice>) : undefined;
+    if (v && typeof v.command === 'string' && typeof v.tx === 'string' && (v.kind === 'lockPct' || v.kind === 'current')) {
+      return { tx: v.tx, command: v.command, kind: v.kind };
+    }
+  } catch {
+    // битая запись — переберём заново
+  }
+  return undefined;
+}
+
 /**
  * Цикл опроса ELM327: инициализация, header batching (ATSH переключается только при смене
  * блока, порядок групп начинается с текущего заголовка), backoff для не отвечающих PID-ов,
@@ -91,8 +126,15 @@ export class ObdPoller {
   private odometerAskedAt = 0;
   private listeners = new Set<(s: ObdSnapshot) => void>();
   private errorListeners = new Set<(e: string) => void>();
+  /** Найденный PID распределения тяги AWD и его описание для цикла опроса. */
+  private awd?: { choice: AwdPidChoice; def: PidDef };
+  private awdProbedAt = 0;
 
-  constructor(private transport: ObdTransport, private trip: TripComputer) {}
+  constructor(
+    private transport: ObdTransport,
+    private trip: TripComputer,
+    private opts: PollerOptions = {},
+  ) {}
 
   onSnapshot(cb: (s: ObdSnapshot) => void) {
     this.listeners.add(cb);
@@ -130,7 +172,43 @@ export class ObdPoller {
       this.fail(e instanceof Error ? e.message : String(e));
       return;
     }
+    await this.detectAwd();
     void this.loop();
+  }
+
+  /**
+   * Автоподбор PID блока AWD: сохранённый проверяется первым, затем остальные из AWD_PROBE_PIDS.
+   * Первый положительный ответ 62 … запоминается; формат (процент или ток) — по длине данных.
+   */
+  private async detectAwd(): Promise<void> {
+    this.awdProbedAt = Date.now();
+    const tx = ECUS.AWD.tx;
+    const saved = this.opts.persistAwd ? readSavedAwd(await storage.getItem(AWD_PID_STORAGE_KEY).catch(() => null)) : undefined;
+    const order = saved && saved.tx === tx ? [saved.command, ...AWD_PROBE_PIDS.filter((c) => c !== saved.command)] : [...AWD_PROBE_PIDS];
+    try {
+      await this.setHeader('AWD');
+    } catch {
+      this.currentEcu = undefined;
+      return;
+    }
+    for (const command of order) {
+      if (!this.running) return;
+      let raw: string;
+      try {
+        raw = await this.transport.send(command);
+      } catch {
+        if (!this.transport.isConnected()) return;
+        continue;
+      }
+      const r = extractPayload(raw, command);
+      if (!r.ok || r.bytes.length === 0) continue;
+      const choice: AwdPidChoice = { tx, command, kind: awdKindFor(r.bytes.length) };
+      this.awd = { choice, def: awdPidDef(choice) };
+      if (this.opts.persistAwd && (saved?.command !== choice.command || saved.kind !== choice.kind || saved.tx !== tx)) {
+        await storage.setItem(AWD_PID_STORAGE_KEY, JSON.stringify(choice)).catch(() => undefined);
+      }
+      return;
+    }
   }
 
   stop() {
@@ -179,15 +257,17 @@ export class ObdPoller {
     if (this.currentEcu === ecu) return;
     const cfg = ECUS[ecu];
     await this.transport.send(`ATSH ${cfg.tx}`);
-    // Фильтр приёма: ответ UDS-блока приходит на tx+8; для 7DF — автоприём.
-    await this.transport.send(cfg.rx ? `ATCRA ${cfg.rx}` : 'ATAR');
+    // Сброс фильтра приёма после каждой смены заголовка: иначе фильтр от прошлого блока
+    // (например 7E8 после двигателя) отбрасывает ответы AWD с 7BF.
+    await this.transport.send('ATCRA');
     this.currentEcu = ecu;
   }
 
   /** Группирует PID-ы, которые пора опросить в этом цикле, по блокам. */
   private buildBatches(): [EcuId, PidDef[]][] {
     const groups = new Map<EcuId, PidDef[]>();
-    for (const def of PIDS) {
+    const defs = this.awd ? [...PIDS, this.awd.def] : PIDS;
+    for (const def of defs) {
       if (this.cycle % RATE_DIVIDER[def.rate] !== 0) continue;
       const st = this.pidState.get(def.key);
       if (st && st.skipUntilCycle > this.cycle) continue;
@@ -245,6 +325,11 @@ export class ObdPoller {
               this.stamps[def.key] = Date.now();
               const st = this.pidState.get(def.key);
               if (st) st.fails = 0;
+            } else if (isAnsweredWithoutValue(r.error)) {
+              // Блок ответил, но значение — заглушка или вне диапазона (холодная АКПП и т.п.).
+              delete this.values[def.key];
+              const st = this.pidState.get(def.key);
+              if (st) st.fails = 0;
             } else {
               this.registerFailure(def);
             }
@@ -258,6 +343,9 @@ export class ObdPoller {
             this.odometerKm = r.value;
             this.odometerAt = Date.now();
           }
+        }
+        if (this.running && !this.awd && Date.now() - this.awdProbedAt >= AWD_REPROBE_MS) {
+          await this.detectAwd();
         }
         if (this.cycle % VOLTAGE_EVERY_N_CYCLES === 1) {
           this.voltage = parseVoltage(await this.transport.send('ATRV')) ?? this.voltage;
@@ -291,7 +379,7 @@ export class ObdPoller {
     const v = this.values;
     const udsGear = decodeGearByte(v.gearRaw);
     const calcGear = udsGear ? undefined : gearFromRatio(v.rpm, v.speed);
-    const rear = v.awdDuty;
+    const rear = awdRearPct(v.awdDuty, v.awdCurrent);
     const wheel = (p?: number, t?: number): WheelData => {
       const bar = p !== undefined ? kpaToBar(p) : undefined;
       return {
@@ -314,6 +402,7 @@ export class ObdPoller {
         currentA: v.awdCurrent,
         oilTempC: v.awdOilTemp,
         overheat: (v.awdOilTemp ?? 0) > LIMITS.awdOilOverheatC,
+        pid: this.awd?.choice.command,
       },
       fuel: {
         instant: instantConsumption(v.maf, v.speed),

@@ -75,13 +75,22 @@ export function extractPayload(raw: string, command: string): ParseResult {
   return { ok: true, bytes };
 }
 
+/**
+ * Ошибки 'NAN' и 'RANGE' означают, что блок ответил, но значение — заглушка или неправдоподобное:
+ * PID рабочий, просто показывать нечего.
+ */
 export function decodePid(def: PidDef, raw: string): { ok: true; value: number } | { ok: false; error: string } {
   const r = extractPayload(raw, def.command);
   if (!r.ok) return { ok: false, error: r.error };
   if (r.bytes.length < def.bytes) return { ok: false, error: 'SHORT' };
   const value = def.decode(r.bytes);
-  return Number.isFinite(value) ? { ok: true, value } : { ok: false, error: 'NAN' };
+  if (!Number.isFinite(value)) return { ok: false, error: 'NAN' };
+  if (def.valid && !def.valid(value)) return { ok: false, error: 'RANGE' };
+  return { ok: true, value };
 }
+
+/** Блок ответил на запрос, но без пригодного значения. */
+export const isAnsweredWithoutValue = (error: string) => error === 'NAN' || error === 'RANGE';
 
 /** Разбор ответа ATRV: "12.6V" → 12.6 */
 export function parseVoltage(raw: string): number | undefined {

@@ -31,6 +31,8 @@ export const LIMITS = {
   awdOilOverheatC: 110,
   engineOil: { coldBelow: 60, normalMax: 115, hotAbove: 120 },
   atf: { coldBelow: 40, normalMax: 100, hotAbove: 105 },
+  /** Правдоподобный диапазон температуры масла АКПП; всё вне его — сбой датчика или заглушка. */
+  atfValid: { min: -40, max: 180 },
   coolant: { coldBelow: 70, hotAbove: 105 },
   tpms: { lowBar: 2.2, highBar: 2.7 },
 };
@@ -47,8 +49,10 @@ export interface EcuConfig {
   rx?: string;
 }
 
-/** Альтернативные адреса модуля AWD: подставьте рабочий в ECUS.AWD.tx. */
-export const AWD_HEADER_ALTERNATIVES = ['760', '761', '703', '7E2'] as const;
+/** Альтернативные адреса модуля AWD: подставьте рабочий в ECUS.AWD.tx. Ответ — на адрес + 8 (7B7 → 7BF). */
+export const AWD_HEADER_ALTERNATIVES = ['7B7', '760', '761', '703'] as const;
+/** ABS / DSC — отдельный блок, коды читаются по UDS. */
+export const ABS_TX = '760';
 
 /** Ответ UDS-блока на 11-битной шине обычно приходит на ID = запрос + 8. */
 export const rxFor = (tx: string): string =>
@@ -143,10 +147,28 @@ export interface PidDef {
   unit: string;
   rate: PollRate;
   decode: (d: number[]) => number;
+  /** Проверка правдоподобия: блок ответил, но значение — заглушка или вне диапазона → значения нет. */
+  valid?: (v: number) => boolean;
 }
 
 const A = (d: number[]) => d[0];
 const AB = (d: number[]) => d[0] * 256 + d[1];
+
+/** Знаковое 16-битное: 0xFFFE → -2, а не 65534 (холодный пуск). */
+export const toInt16 = (raw: number) => (raw > 32767 ? raw - 65536 : raw);
+
+/**
+ * Температура масла АКПП: 2 байта, знаковое Int16, (signed / 10) − 40 °C.
+ * 0xFFFF и 0x7FFF — служебные заглушки блока («нет значения»).
+ */
+export function decodeAtfTemp(d: number[]): number {
+  const raw = AB(d);
+  if (raw === 0xffff || raw === 0x7fff) return NaN;
+  return toInt16(raw) / 10 - 40;
+}
+
+export const isValidAtfTemp = (v: number | null | undefined): v is number =>
+  typeof v === 'number' && Number.isFinite(v) && v >= LIMITS.atfValid.min && v <= LIMITS.atfValid.max;
 
 /** Давление шины: (A*256+B)/10 → кПа. */
 const tpPress = (d: number[]) => AB(d) / 10;
@@ -163,13 +185,11 @@ export const PIDS: PidDef[] = [
 
   // ── PCM / TCM (UDS Mode 22) ──
   { key: 'oilTemp', label: 'Масло ДВС', ecu: 'PCM', command: '221310', bytes: 1, unit: '°C', rate: 'medium', decode: (d) => A(d) - 40 },
-  { key: 'atfTemp', label: 'Масло АКПП', ecu: 'TCM', fallbackEcu: 'PCM', command: '221E1C', bytes: 2, unit: '°C', rate: 'medium', decode: (d) => AB(d) / 10 - 40 },
+  { key: 'atfTemp', label: 'Масло АКПП', ecu: 'TCM', fallbackEcu: 'PCM', command: '221E1C', bytes: 2, unit: '°C', rate: 'medium', decode: decodeAtfTemp, valid: isValidAtfTemp },
   { key: 'gearRaw', label: 'Передача', ecu: 'TCM', fallbackEcu: 'PCM', command: '221E12', bytes: 1, unit: '', rate: 'fast', decode: A },
   { key: 'tccRaw', label: 'TCC', ecu: 'TCM', fallbackEcu: 'PCM', command: '221E1F', bytes: 1, unit: '', rate: 'fast', decode: A },
 
-  // ── i-Activ AWD ──
-  { key: 'awdDuty', label: 'Муфта AWD', ecu: 'AWD', command: '221E30', bytes: 1, unit: '%', rate: 'fast', decode: (d) => (A(d) * 100) / 255 },
-  { key: 'awdCurrent', label: 'Ток соленоида', ecu: 'AWD', command: '221E31', bytes: 2, unit: 'A', rate: 'fast', decode: (d) => AB(d) / 1000 },
+  // ── i-Activ AWD (распределение тяги — PID подбирается автоматически, см. AWD_PROBE_PIDS) ──
   { key: 'awdOilTemp', label: 'Масло муфты', ecu: 'AWD', command: '221E32', bytes: 1, unit: '°C', rate: 'medium', decode: (d) => A(d) - 40 },
 
   // ── TPMS (IC 720) ──
@@ -199,6 +219,43 @@ export const ODOMETER_PID: PidDef = {
   decode: (d) => (d[0] * 16777216 + d[1] * 65536 + d[2] * 256 + d[3]) / 10,
 };
 export const ODOMETER_POLL_MS = 60_000;
+
+// ───────────────────────── i-Activ AWD: автоподбор PID ─────────────────────────
+
+/**
+ * Кандидаты PID блока AWD (7B7 → ответ 7BF). При подключении перебираются по порядку,
+ * первый с положительным ответом 62 … запоминается (localStorage) и опрашивается дальше.
+ */
+export const AWD_PROBE_PIDS = ['221E18', '221E1A', '221E22', '221E24', '222001', '220301'] as const;
+export const AWD_PID_STORAGE_KEY = 'mazda3obd.awdPid.v1';
+/** Если ни один PID не ответил (зажигание выключено) — повторить перебор через это время. */
+export const AWD_REPROBE_MS = 120_000;
+
+/** Что отдаёт найденный PID: 1 байт — % блокировки муфты, 2 байта и больше — ток соленоида (мА). */
+export type AwdPidKind = 'lockPct' | 'current';
+export interface AwdPidChoice {
+  tx: string;
+  command: string;
+  kind: AwdPidKind;
+}
+export const awdKindFor = (dataBytes: number): AwdPidKind => (dataBytes >= 2 ? 'current' : 'lockPct');
+
+/** Пересчёт в долю задней оси: блокировка 0–100 % и ток 0–2.5 А → 0–50 % назад. */
+export const AWD_SPLIT = { maxRearPct: 50, maxCurrentA: 2.5 };
+
+export function awdPidDef(choice: AwdPidChoice): PidDef {
+  return choice.kind === 'current'
+    ? { key: 'awdCurrent', label: 'Ток соленоида AWD', ecu: 'AWD', command: choice.command, bytes: 2, unit: 'A', rate: 'fast', decode: (d) => AB(d) / 1000, valid: (v) => v >= 0 && v <= 5 }
+    : { key: 'awdDuty', label: 'Блокировка муфты AWD', ecu: 'AWD', command: choice.command, bytes: 1, unit: '%', rate: 'fast', decode: (d) => (A(d) * 100) / 255 };
+}
+
+/** Доля тяги на заднюю ось, %. */
+export function awdRearPct(lockPct?: number, currentA?: number): number | undefined {
+  const { maxRearPct, maxCurrentA } = AWD_SPLIT;
+  if (lockPct !== undefined) return Math.min(maxRearPct, Math.max(0, (lockPct / 100) * maxRearPct));
+  if (currentA !== undefined) return Math.min(maxRearPct, Math.max(0, (currentA / maxCurrentA) * maxRearPct));
+  return undefined;
+}
 
 /** Как часто запрашивать напряжение (ATRV), в циклах. */
 export const VOLTAGE_EVERY_N_CYCLES = 10;
