@@ -20,7 +20,7 @@ const WHEELS: { key: WheelKey; short: string; name: string }[] = [
   { key: 'RR', short: 'ЗП', name: 'Задняя правая' },
 ];
 
-// Геометрия схемы из html/Tires.dc.html (карточка 358 pt; фото и точки — от центра).
+// Геометрия схемы шин (карточка 358 pt; фото и точки — от центра).
 const BAY_H = 340;
 const CAR_W = 170;
 const CAR_H = 302;

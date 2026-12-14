@@ -51,7 +51,7 @@ export const sectionTitle: TextStyle = {
   textTransform: 'uppercase',
 };
 
-/** Пороги интерфейса (из DESIGN.md). */
+/** Пороги интерфейса. */
 export const UI_LIMITS = {
   /** Колесо подсвечивается, если оно ниже среднего по остальным на столько bar. */
   tireDeltaBar: 0.2,
