@@ -413,7 +413,7 @@ export function TripsScreen({ snapshot, onResetTrip, onResetAll }: Props) {
 
   return (
     <View style={{ flex: 1 }}>
-      <Screen bottom={nav.tabBottom + 54}>
+      <Screen bottom={nav.contentBottom(true)}>
         <TopBar title="Поездки" right={<PriceCapsule />} />
         <BigNumber value={fmt(liters, 1)} unit="л" style={{ marginTop: 14 }} a11y={`Топливо в баке ${fmt(liters, 1)} литра`} />
         <SubLine left={`Топливо в баке · ${fmt(pct)}%`} right={`${FUEL_TANK_LITERS} л`} />
@@ -441,14 +441,15 @@ export function TripsScreen({ snapshot, onResetTrip, onResetAll }: Props) {
             <Icon name="chevronUp" size={16} color={colors.textSecondary} strokeWidth={2.4} />
           </View>
         </Pressable>
-        <View style={[styles.art, { height: 276 * k }]} pointerEvents="none">
-          <Glow left={-136 * k} top={-30 * k} width={600 * k} height={300 * k} color="#3A3A44" opacity={0.55} />
-          <Glow left={-56 * k} top={246 * k} width={460 * k} height={28 * k} color="#000000" opacity={0.9} />
+        {/* Машина того же размера и на той же высоте, что на «Приборке», но сдвинута влево — видна задняя часть. */}
+        <View style={[styles.art, { height: 200 * k }]} pointerEvents="none">
+          <Glow left={-136 * k} top={-50 * k} width={520 * k} height={320 * k} color="#3A3A44" opacity={0.55} />
+          <Glow left={-40 * k} top={165 * k} width={420 * k} height={28 * k} color="#000000" opacity={0.9} />
           <Image
             source={images.carSide}
-            style={{ position: 'absolute', left: -387 * k, top: 0, width: 760 * k, height: 276 * k }}
+            style={{ position: 'absolute', left: -167 * k, top: 0, width: 540 * k, height: 196 * k }}
             resizeMode="contain"
-            accessibilityLabel="Mazda 3, задняя часть"
+            accessibilityLabel="Mazda 3 хэтчбек, задняя часть"
           />
         </View>
       </Screen>
