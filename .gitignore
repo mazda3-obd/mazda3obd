@@ -4,3 +4,9 @@ web/
 *.log
 .DS_Store
 mazda3-design/
+# исходники картинок в корне проекта
+/*.png
+/*.jpg
+/*.jpeg
+/*.webp
+/*.gif
