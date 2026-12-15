@@ -72,9 +72,9 @@ export function useReveal(active: boolean, delayMs: number, durationMs: number, 
   return v;
 }
 
-/** Слой, который растворяется по мере v (opacity = 1 − v). */
-export function useFadeOut(v: SharedValue<number>) {
-  return useAnimatedStyle(() => ({ opacity: 1 - v.value }));
+/** Слой, который растворяется по мере v: opacity 1 → to (по умолчанию до 0). */
+export function useFadeOut(v: SharedValue<number>, to = 0) {
+  return useAnimatedStyle(() => ({ opacity: 1 - (1 - to) * v.value }));
 }
 
 /** Сдвиг по X / Y от прогресса (from — стартовое смещение в pt). */

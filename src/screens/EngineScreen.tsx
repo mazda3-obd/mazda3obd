@@ -30,10 +30,10 @@ export function EngineScreen({ snapshot, active = true, ...link }: LinkProps & {
   const imgW = 390 * k;
   const imgH = 356 * k;
   const overheat = oil !== undefined && oil > LIMITS.engineOil.hotAbove;
-  // Подъезжает сверху капотом вниз с закрытым капотом; после остановки капот растворяется.
+  // Подъезжает сверху капотом вниз с закрытым капотом; после остановки капот просвечивает на 50 %.
   const { p } = useDriveIn(active);
   const drive = useShift(p, 'y', -420 * k);
-  const hood = useFadeOut(useReveal(active, 1900, 1400));
+  const hood = useFadeOut(useReveal(active, 1900, 1400), 0.5);
   return (
     <Screen dash>
       <View style={{ position: 'absolute', left: 0, right: 0, top: 0, height: nav.top + 2 + imgH, zIndex: -1 }} pointerEvents="none">
