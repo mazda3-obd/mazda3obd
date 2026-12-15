@@ -1,13 +1,17 @@
 import React from 'react';
 import { Image, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import Reanimated from 'react-native-reanimated';
 import { images } from '../assets/images';
 import { DashHeader, LinkProps } from '../components/DashHeader';
+import { SpinWheel, useDriveIn, useFade, useShift } from '../components/ui/DriveIn';
 import { Bar, blur, BigNumber, Glow, Screen, SubLine, Tile, Tiles } from '../components/ui/Screen';
 import { ObdSnapshot } from '../services/obdPoller';
 import { colors, fmt, num, UI_LIMITS } from '../theme';
 
 interface Props extends LinkProps {
   snapshot: ObdSnapshot;
+  /** Раздел открыт — при каждом открытии машина въезжает заново. */
+  active?: boolean;
 }
 
 /** Запас хода, км: литры в баке ÷ общий средний расход × 100. */
@@ -35,11 +39,11 @@ function GearValue({ gear, tcc }: { gear?: string; tcc: boolean }) {
 }
 
 /** Плашка доли тяги на диске колеса. */
-function AwdChip({ x, top, value, label, rear }: { x: number; top: number; value?: number; label: string; rear?: boolean }) {
+function AwdChip({ x, top, value, label }: { x: number; top: number; value?: number; label: string }) {
   return (
     <View style={[styles.chipWrap, { left: x - 70, top }]} pointerEvents="none">
       <View style={[styles.chip, blur(12)]} accessible accessibilityLabel={`${label}: ${fmt(value)} процентов`}>
-        <Text style={[styles.chipValue, num, rear && { color: colors.accentText }]}>{fmt(value)}%</Text>
+        <Text style={[styles.chipValue, num]}>{fmt(value)}%</Text>
         <Text style={styles.chipLabel}>{label}</Text>
       </View>
     </View>
@@ -47,7 +51,7 @@ function AwdChip({ x, top, value, label, rear }: { x: number; top: number; value
 }
 
 /** Крупная машина сбоку с распределением тяги на колёсах. Координаты — от макета 390 pt. */
-function CarArt({ awd }: { awd: ObdSnapshot['awd'] }) {
+function CarArt({ awd, active }: { awd: ObdSnapshot['awd']; active: boolean }) {
   const { width } = useWindowDimensions();
   const k = Math.min(1.15, width / 390);
   const rear = awd.rearPct !== undefined ? Math.max(0, Math.min(100, awd.rearPct)) : undefined;
@@ -56,19 +60,27 @@ function CarArt({ awd }: { awd: ObdSnapshot['awd'] }) {
   const frontGlow = 0.2 + 0.3 * ((front ?? 98) / 100);
   const rearGlow = 0.15 + 0.6 * ((rear ?? 2) / 50);
   const s = (v: number) => v * k;
+  // Въезд справа капотом вперёд; колёса крутятся из того же прогресса, плашки — после остановки.
+  const { p, after } = useDriveIn(active);
+  const drive = useShift(p, 'x', s(460));
+  const fade = useFade(after);
+  const wheel = s(80.2);
   return (
     <View style={[styles.art, { height: s(200) }]} pointerEvents="none">
       <Glow left={s(-136)} top={s(-50)} width={s(520)} height={s(320)} color="#3A3A44" opacity={0.55} />
-      <Glow left={s(30)} top={s(159)} width={s(160)} height={s(36)} color={colors.text} opacity={frontGlow} />
-      <Glow left={s(314)} top={s(163)} width={s(110)} height={s(26)} color={colors.accentText} opacity={Math.min(0.75, rearGlow)} />
-      <Image
-        source={images.carSide}
-        style={{ position: 'absolute', left: s(-6), top: 0, width: s(540), height: s(196) }}
-        resizeMode="contain"
-        accessibilityLabel="Mazda 3 хэтчбек, вид сбоку"
-      />
-      <AwdChip x={s(110)} top={s(155)} value={front} label="ПЕРЕД" />
-      <AwdChip x={s(320)} top={s(155)} value={rear} label="ЗАД" rear />
+      <Reanimated.View style={[StyleSheet.absoluteFill, fade]}>
+        <Glow left={s(30)} top={s(159)} width={s(160)} height={s(36)} color={colors.text} opacity={frontGlow} />
+        <Glow left={s(314)} top={s(163)} width={s(110)} height={s(26)} color={colors.accentText} opacity={Math.min(0.75, rearGlow)} />
+      </Reanimated.View>
+      <Reanimated.View style={[{ position: 'absolute', left: s(-6), top: 0, width: s(540), height: s(196) }, drive]}>
+        <Image source={images.carSide} style={{ width: '100%', height: '100%' }} resizeMode="contain" accessibilityLabel="Mazda 3 хэтчбек, вид сбоку" />
+        <SpinWheel p={p} source={images.wheelFront} left={s(66.7)} top={s(104.5)} size={wheel} spin={657} />
+        <SpinWheel p={p} source={images.wheelRear} left={s(408.5)} top={s(104.5)} size={wheel} spin={657} />
+      </Reanimated.View>
+      <Reanimated.View style={[StyleSheet.absoluteFill, fade]}>
+        <AwdChip x={s(110)} top={s(155)} value={front} label="ПЕРЕД" />
+        <AwdChip x={s(320)} top={s(155)} value={rear} label="ЗАД" />
+      </Reanimated.View>
     </View>
   );
 }
@@ -102,7 +114,7 @@ export function MainScreen(p: Props) {
           <Text style={[styles.awdVal, num, awd.overheat && { color: colors.accentText }]}>{fmt(awd.oilTempC)} °C</Text>
         </Text>
       </View>
-      <CarArt awd={awd} />
+      <CarArt awd={awd} active={p.active ?? true} />
     </Screen>
   );
 }

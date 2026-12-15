@@ -1,7 +1,9 @@
 import React from 'react';
-import { useWindowDimensions, View } from 'react-native';
+import { StyleSheet, useWindowDimensions, View } from 'react-native';
+import Reanimated from 'react-native-reanimated';
 import { images } from '../assets/images';
 import { DashHeader, LinkProps } from '../components/DashHeader';
+import { useDriveIn, useShift } from '../components/ui/DriveIn';
 import { Bar, BigNumber, FadedImage, Glow, Screen, SubLine, Tile, Tiles, useNavInsets } from '../components/ui/Screen';
 import { LIMITS } from '../config/mazdaPids';
 import { ObdSnapshot } from '../services/obdPoller';
@@ -17,7 +19,7 @@ function oilStatus(t?: number) {
 const hot = (v: number | undefined, above: number) => (v !== undefined && v > above ? colors.accentText : undefined);
 
 /** Приборка · Двигатель: фото моторного отсека, температура масла ДВС, АКПП, антифриз, впуск. */
-export function EngineScreen({ snapshot, ...link }: LinkProps & { snapshot: ObdSnapshot }) {
+export function EngineScreen({ snapshot, active = true, ...link }: LinkProps & { snapshot: ObdSnapshot; active?: boolean }) {
   const { width } = useWindowDimensions();
   const nav = useNavInsets();
   const v = snapshot.values;
@@ -28,11 +30,16 @@ export function EngineScreen({ snapshot, ...link }: LinkProps & { snapshot: ObdS
   const imgH = imgW * (768 / 900);
   const k = imgW / 390;
   const overheat = oil !== undefined && oil > LIMITS.engineOil.hotAbove;
+  // Машина снята капотом вниз — подъезжает сверху.
+  const { p } = useDriveIn(active);
+  const drive = useShift(p, 'y', -420 * k);
   return (
     <Screen dash>
       <View style={{ position: 'absolute', left: 0, right: 0, top: 0, height: nav.top + 10 + imgH, zIndex: -1 }} pointerEvents="none">
         <Glow left={-85 * k} top={nav.top + 6 * k} width={560 * k} height={360 * k} color="#3A3A44" opacity={0.55} />
-        <FadedImage source={images.engineBay} width={imgW} height={imgH} mask="vertical" style={{ left: (width - imgW) / 2 + 4 * k, top: nav.top + 10 }} a11y="Моторный отсек Mazda 3, вид сверху" />
+        <Reanimated.View style={[StyleSheet.absoluteFill, drive]}>
+          <FadedImage source={images.engineBay} width={imgW} height={imgH} mask="vertical" style={{ left: (width - imgW) / 2 + 4 * k, top: nav.top + 10 }} a11y="Моторный отсек Mazda 3, вид сверху" />
+        </Reanimated.View>
       </View>
       <DashHeader {...link} />
       <View style={{ height: Math.max(180, imgH - 71) }} />

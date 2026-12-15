@@ -13,12 +13,13 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
-import Reanimated, { Easing as REasing, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withTiming } from 'react-native-reanimated';
+import Reanimated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { images } from '../assets/images';
 import { Button } from '../components/ui/Button';
 import { Icon } from '../components/ui/Icon';
 import { FuelTank } from '../components/FuelTank';
+import { SpinWheel, useDriveIn, useShift } from '../components/ui/DriveIn';
 import { Glow, Panel, Screen, SectionTitle, SubLine, Tile, Tiles, TopBar, useNavInsets } from '../components/ui/Screen';
 import { FUEL_TANK_LITERS, LIMITS } from '../config/mazdaPids';
 import { ObdSnapshot } from '../services/obdPoller';
@@ -398,23 +399,11 @@ function JournalSheet({ open, onClose, ...counters }: { open: boolean; onClose: 
 
 // ───────────── Машина: въезд ─────────────
 
-const DRIVE_EASE = REasing.bezier(0.22, 0.8, 0.3, 1);
-
-/** Задняя часть машины; при каждом открытии вкладки въезжает справа и плавно тормозит (без отскока). */
+/** Задняя часть машины; при каждом открытии вкладки въезжает справа с крутящимися колёсами, без отскока. */
 function CarArt({ active, k }: { active: boolean; k: number }) {
-  const reduce = useReducedMotion();
-  const x = useSharedValue(reduce ? 0 : 460 * k);
-  useEffect(() => {
-    if (!active) return;
-    if (reduce) {
-      x.value = 0;
-      return;
-    }
-    x.value = 460 * k;
-    x.value = withDelay(200, withTiming(0, { duration: 1600, easing: DRIVE_EASE }));
-  }, [active, reduce, k, x]);
-  const drive = useAnimatedStyle(() => ({ transform: [{ translateX: x.value }] }));
-
+  const { p } = useDriveIn(active);
+  const drive = useShift(p, 'x', 460 * k);
+  const wheel = 81.3 * k;
   // Координаты макета (экран 390): машина left −178, свечения −120 / −40; контейнер начинается на 16.
   return (
     <View style={[styles.art, { height: 199 * k }]} pointerEvents="none">
@@ -422,6 +411,8 @@ function CarArt({ active, k }: { active: boolean; k: number }) {
       <Glow left={-56 * k} top={236 * k} width={460 * k} height={28 * k} color="#000000" opacity={0.9} />
       <Reanimated.View style={[{ position: 'absolute', left: -194 * k, top: 0, width: 547.2 * k, height: 198.72 * k }, drive]}>
         <Image source={images.carSide} style={{ width: '100%', height: '100%' }} resizeMode="contain" accessibilityLabel="Mazda 3, задняя часть" />
+        <SpinWheel p={p} source={images.wheelFront} left={67.6 * k} top={105.9 * k} size={wheel} spin={648} />
+        <SpinWheel p={p} source={images.wheelRear} left={413.9 * k} top={105.9 * k} size={wheel} spin={648} />
       </Reanimated.View>
     </View>
   );

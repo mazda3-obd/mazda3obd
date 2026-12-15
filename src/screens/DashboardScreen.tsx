@@ -68,13 +68,13 @@ export default function DashboardScreen() {
     <View style={styles.root}>
       <View style={page('dash')}>
         <View style={sub('main')}>
-          <MainScreen snapshot={s} {...link} />
+          <MainScreen snapshot={s} active={tab === 'dash' && dash === 'main'} {...link} />
         </View>
         <View style={sub('tires')}>
           <TiresScreen snapshot={s} {...link} />
         </View>
         <View style={sub('engine')}>
-          <EngineScreen snapshot={s} {...link} />
+          <EngineScreen snapshot={s} active={tab === 'dash' && dash === 'engine'} {...link} />
         </View>
         <DashNav options={DASH} value={dash} onChange={setDash} />
       </View>
