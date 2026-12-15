@@ -168,7 +168,7 @@ export function fuelLiters(levelPct: number | undefined): number | undefined {
   return levelPct === undefined ? undefined : (levelPct / 100) * FUEL_TANK_LITERS;
 }
 
-/** Запас хода, км: литры сверх резерва лампы ÷ средний расход в движении. */
+/** Запас хода, км: литры сверх резерва (ноль как у штатной приборки) ÷ средний расход с холостым ходом. */
 export function rangeKmFrom(levelL: number | undefined, avgL100: number | undefined): number | undefined {
   if (levelL === undefined) return undefined;
   const avg = avgL100 !== undefined && Number.isFinite(avgL100) && avgL100 > 0 ? avgL100 : RANGE_CONSUMPTION.defaultL100;
@@ -290,20 +290,21 @@ export class TripComputer {
 
 // ───────────────────────── Расход для запаса хода ─────────────────────────
 
-const RANGE_KEY = 'mazda3obd.rangeAvg.v1';
+/** v2: с холостым ходом. Среднее v1 считалось только в движении — не переносим. */
+const RANGE_KEY = 'mazda3obd.rangeAvg.v2';
 const clampL100 = (v: number) => Math.min(RANGE_CONSUMPTION.maxL100, Math.max(RANGE_CONSUMPTION.minL100, v));
 
 /**
- * Скользящий средний расход только в движении: интегрируются интервалы, где скорость выше
- * minSpeedKmh, и после каждого отрезка segmentKm среднее сдвигается к расходу отрезка.
- * Стояние и холостой ход на запас хода не влияют. Хранится в localStorage между подключениями.
+ * Скользящий средний расход как у бортового компьютера Mazda: топливо считается всё время работы
+ * двигателя (прогрев, пробки, холостой ход), а после каждых segmentKm пройденного среднее сдвигается
+ * к расходу этого отрезка. Незаконченный отрезок тоже хранится — короткие поездки складываются.
  */
 export class RangeConsumption {
   private avg = RANGE_CONSUMPTION.defaultL100;
   private segFuelL = 0;
   private segKm = 0;
-  private sessionKm = 0;
   private last?: { t: number; lph: number; speed: number };
+  private lastSave = 0;
 
   /** persist = false — для симулятора: реальное среднее не трогается. */
   constructor(private readonly persist = true) {}
@@ -312,8 +313,12 @@ export class RangeConsumption {
     if (!this.persist) return;
     try {
       const raw = await storage.getItem(RANGE_KEY);
-      const v = raw ? (JSON.parse(raw) as { avgL100?: number }).avgL100 : undefined;
-      if (typeof v === 'number' && Number.isFinite(v)) this.avg = clampL100(v);
+      const v = raw ? (JSON.parse(raw) as { avgL100?: number; segFuelL?: number; segKm?: number }) : undefined;
+      if (typeof v?.avgL100 === 'number' && Number.isFinite(v.avgL100)) this.avg = clampL100(v.avgL100);
+      if (typeof v?.segFuelL === 'number' && typeof v.segKm === 'number' && v.segFuelL >= 0 && v.segKm >= 0) {
+        this.segFuelL = v.segFuelL;
+        this.segKm = v.segKm;
+      }
     } catch {
       // битая запись — остаётся значение по умолчанию
     }
@@ -323,30 +328,37 @@ export class RangeConsumption {
     return this.avg;
   }
 
+  private save(force = false): void {
+    if (!this.persist) return;
+    const now = Date.now();
+    if (!force && now - this.lastSave < 10_000) return;
+    this.lastSave = now;
+    void storage
+      .setItem(RANGE_KEY, JSON.stringify({ avgL100: this.avg, segFuelL: this.segFuelL, segKm: this.segKm }))
+      .catch(() => undefined);
+  }
+
   update(lph: number, speedKmh: number, timestampMs: number): void {
-    const { minSpeedKmh, minSessionKm, segmentKm, alpha } = RANGE_CONSUMPTION;
+    const { segmentKm, alpha, maxSegmentL100 } = RANGE_CONSUMPTION;
     const prev = this.last;
     this.last = { t: timestampMs, lph, speed: speedKmh };
     if (!prev) return;
     const dt = (timestampMs - prev.t) / 1000;
     if (dt <= 0 || dt > MAX_DT_S) return;
-    const dist = (((prev.speed + speedKmh) / 2) * dt) / 3600;
-    this.sessionKm += dist;
-    if (prev.speed <= minSpeedKmh || speedKmh <= minSpeedKmh) return;
     this.segFuelL += (((prev.lph + lph) / 2) * dt) / 3600;
-    this.segKm += dist;
-    if (this.segKm < segmentKm) return;
-    if (this.sessionKm > minSessionKm) {
-      const seg = clampL100((this.segFuelL / this.segKm) * 100);
+    this.segKm += (((prev.speed + speedKmh) / 2) * dt) / 3600;
+    if (this.segKm >= segmentKm) {
+      const seg = Math.min(maxSegmentL100, (this.segFuelL / this.segKm) * 100);
       this.avg = clampL100(this.avg + alpha * (seg - this.avg));
-      if (this.persist) void storage.setItem(RANGE_KEY, JSON.stringify({ avgL100: this.avg })).catch(() => undefined);
-    }
-    this.segFuelL = 0;
-    this.segKm = 0;
+      this.segFuelL = 0;
+      this.segKm = 0;
+      this.save(true);
+    } else this.save();
   }
 
-  /** Разрыв связи: следующий интервал не интегрируется. */
+  /** Разрыв связи: следующий интервал не интегрируется, накопленное сохраняется. */
   pause(): void {
     this.last = undefined;
+    this.save(true);
   }
 }

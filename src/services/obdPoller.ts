@@ -70,9 +70,9 @@ export interface ObdSnapshot {
     instant?: InstantFuel;
     levelPct?: number;
     levelL?: number;
-    /** Средний расход в движении, по которому считается запас хода, л/100 км. */
+    /** Средний расход (с холостым ходом), по которому считается запас хода, л/100 км. */
     rangeAvgL100?: number;
-    /** Запас хода до лампы резерва, км. */
+    /** Запас хода до нуля на штатной приборке, км. */
     rangeKm?: number;
     trip: TripSnapshot['trip'];
     total: TripSnapshot['total'];
@@ -99,7 +99,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export interface PollerOptions {
   /** Запоминать найденный PID AWD в localStorage (не для симулятора). */
   persistAwd?: boolean;
-  /** Средний расход в движении для запаса хода. По умолчанию — в памяти, без сохранения. */
+  /** Средний расход для запаса хода. По умолчанию — в памяти, без сохранения. */
   range?: RangeConsumption;
 }
 

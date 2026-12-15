@@ -76,7 +76,7 @@ export type LinkStatus = BleStatus | 'initializing' | 'demo';
 
 /** Один бортовой компьютер на приложение: переживает переключение Demo/BLE. */
 const trip = new TripComputer();
-/** Средний расход в движении для запаса хода — тоже один на приложение, хранится между подключениями. */
+/** Средний расход для запаса хода — тоже один на приложение, хранится между подключениями. */
 const rangeAvg = new RangeConsumption();
 const tripLoaded = Promise.all([trip.load(), rangeAvg.load()]);
 

@@ -16,8 +16,8 @@ interface Props extends LinkProps {
 }
 
 /**
- * Запас хода, км: (литры − резерв лампы 3.5 л) ÷ средний расход в движении × 100.
- * Старый сохранённый снимок без среднего — по расходу по умолчанию 9.2 л/100.
+ * Запас хода, км: (литры − резерв 8 л) ÷ скользящий средний расход × 100 — как у приборки Mazda.
+ * Старый сохранённый снимок без среднего — по расходу по умолчанию.
  */
 export function rangeKm(fuel: ObdSnapshot['fuel']): number | undefined {
   return fuel.rangeKm ?? rangeKmFrom(fuel.levelL, fuel.rangeAvgL100);
