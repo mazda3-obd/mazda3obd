@@ -79,7 +79,7 @@ export default function DashboardScreen() {
         <DashNav options={DASH} value={dash} onChange={setDash} />
       </View>
       <View style={page('trips')}>
-        <TripsScreen snapshot={s} onResetTrip={() => void obd.resetTrip()} onResetAll={() => void obd.resetAll()} />
+        <TripsScreen snapshot={s} active={tab === 'trips'} onResetTrip={() => void obd.resetTrip()} onResetAll={() => void obd.resetAll()} />
       </View>
       <View style={page('service')}>
         <MaintenanceScreen />

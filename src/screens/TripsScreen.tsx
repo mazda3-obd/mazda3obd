@@ -13,15 +13,17 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
+import Reanimated, { Easing as REasing, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { images } from '../assets/images';
 import { Button } from '../components/ui/Button';
 import { Icon } from '../components/ui/Icon';
-import { Bar, BigNumber, Glow, Panel, Screen, SectionTitle, SubLine, Tile, Tiles, TopBar, useNavInsets } from '../components/ui/Screen';
+import { FuelTank } from '../components/FuelTank';
+import { Glow, Panel, Screen, SectionTitle, SubLine, Tile, Tiles, TopBar, useNavInsets } from '../components/ui/Screen';
 import { FUEL_TANK_LITERS, LIMITS } from '../config/mazdaPids';
 import { ObdSnapshot } from '../services/obdPoller';
 import { activeCostUah, avgL100, startOfMonth, summarize, TRIP_RULES, TripRecord, TripSummary, useTripStore } from '../store/tripStore';
-import { colors, fmt, num, space, UI_LIMITS } from '../theme';
+import { colors, fmt, NAV, num, space } from '../theme';
 import { confirmAction } from '../utils/confirm';
 import { fmtDuration, fmtNum, fmtTripDate, fmtUah, monthName } from '../utils/format';
 import { shareTextFile } from '../utils/shareFile';
@@ -30,6 +32,8 @@ import { rangeKm } from './MainScreen';
 
 interface Props {
   snapshot: ObdSnapshot;
+  /** Вкладка открыта — при каждом открытии машина въезжает заново. */
+  active?: boolean;
   onResetTrip: () => void;
   onResetAll: () => void;
 }
@@ -392,10 +396,41 @@ function JournalSheet({ open, onClose, ...counters }: { open: boolean; onClose: 
   );
 }
 
+// ───────────── Машина: въезд ─────────────
+
+const DRIVE_EASE = REasing.bezier(0.22, 0.8, 0.3, 1);
+
+/** Задняя часть машины; при каждом открытии вкладки въезжает справа и плавно тормозит (без отскока). */
+function CarArt({ active, k }: { active: boolean; k: number }) {
+  const reduce = useReducedMotion();
+  const x = useSharedValue(reduce ? 0 : 460 * k);
+  useEffect(() => {
+    if (!active) return;
+    if (reduce) {
+      x.value = 0;
+      return;
+    }
+    x.value = 460 * k;
+    x.value = withDelay(200, withTiming(0, { duration: 1600, easing: DRIVE_EASE }));
+  }, [active, reduce, k, x]);
+  const drive = useAnimatedStyle(() => ({ transform: [{ translateX: x.value }] }));
+
+  // Координаты макета (экран 390): машина left −178, свечения −120 / −40; контейнер начинается на 16.
+  return (
+    <View style={[styles.art, { height: 199 * k }]} pointerEvents="none">
+      <Glow left={-136 * k} top={-40 * k} width={600 * k} height={300 * k} color="#3A3A44" opacity={0.55} />
+      <Glow left={-56 * k} top={236 * k} width={460 * k} height={28 * k} color="#000000" opacity={0.9} />
+      <Reanimated.View style={[{ position: 'absolute', left: -194 * k, top: 0, width: 547.2 * k, height: 198.72 * k }, drive]}>
+        <Image source={images.carSide} style={{ width: '100%', height: '100%' }} resizeMode="contain" accessibilityLabel="Mazda 3, задняя часть" />
+      </Reanimated.View>
+    </View>
+  );
+}
+
 // ───────────── Экран ─────────────
 
 /** Поездки: топливо в баке, запас хода, стоимость до полного; журнал выезжает снизу. */
-export function TripsScreen({ snapshot, onResetTrip, onResetAll }: Props) {
+export function TripsScreen({ snapshot, active = true, onResetTrip, onResetAll }: Props) {
   const { width } = useWindowDimensions();
   const nav = useNavInsets();
   const history = useTripStore((s) => s.history);
@@ -406,20 +441,21 @@ export function TripsScreen({ snapshot, onResetTrip, onResetAll }: Props) {
   const fuel = snapshot.fuel;
   const liters = fuel.levelL;
   const pct = fuel.levelPct;
-  const low = pct !== undefined && pct <= UI_LIMITS.lowFuelPct;
   const range = rangeKm(fuel);
   const toFull = liters !== undefined ? Math.round((Math.max(0, FUEL_TANK_LITERS - liters) * price) / 10) * 10 : undefined;
   const k = Math.min(1.15, width / 390);
 
   return (
     <View style={{ flex: 1 }}>
-      <Screen bottom={nav.contentBottom(true)}>
+      {/* Низ машины на 29 pt выше нижней панели, как в макете. */}
+      <Screen bottom={nav.tabBottom + NAV.tabH + 29}>
         <TopBar title="Поездки" right={<PriceCapsule />} />
-        <BigNumber value={fmt(liters, 1)} unit="л" style={{ marginTop: 14 }} a11y={`Топливо в баке ${fmt(liters, 1)} литра`} />
-        <SubLine left={`Топливо в баке · ${fmt(pct)}%`} right={`${FUEL_TANK_LITERS} л`} />
-        <Bar pct={pct !== undefined ? pct / 100 : undefined} color={low ? colors.warning : colors.ok} a11y={`Бак заполнен на ${fmt(pct)} процентов`} />
-        <Tiles style={{ marginTop: 4 }}>
-          <Tile label="Запас хода" value={range !== undefined ? `≈ ${fmtNum(range, 0)}` : undefined} unit="км" />
+        <View style={{ marginTop: 2 }}>
+          <FuelTank pct={pct} liters={liters} />
+        </View>
+        <SubLine left="Топливо в баке" right={<Text style={[styles.ofTank, num]}>из {FUEL_TANK_LITERS} л</Text>} />
+        <Tiles style={{ marginTop: 2 }}>
+          <Tile label="Запас хода" value={range !== undefined ? `≈ ${fmtNum(range, 0)} км` : undefined} a11y={`Запас хода: ${range !== undefined ? `около ${fmtNum(range, 0)} километров` : 'нет данных'}`} />
           <Tile label="До полного" value={toFull !== undefined ? `≈ ${fmtNum(toFull, 0)} ₴` : undefined} />
           <Tile label="Средний" value={fuel.total.avgL100 !== undefined ? fmt(fuel.total.avgL100, 1) : undefined} unit="л/100" />
         </Tiles>
@@ -441,17 +477,7 @@ export function TripsScreen({ snapshot, onResetTrip, onResetAll }: Props) {
             <Icon name="chevronUp" size={16} color={colors.textSecondary} strokeWidth={2.4} />
           </View>
         </Pressable>
-        {/* Машина того же размера и на той же высоте, что на «Приборке», но сдвинута влево — видна задняя часть. */}
-        <View style={[styles.art, { height: 200 * k }]} pointerEvents="none">
-          <Glow left={-136 * k} top={-50 * k} width={520 * k} height={320 * k} color="#3A3A44" opacity={0.55} />
-          <Glow left={-40 * k} top={165 * k} width={420 * k} height={28 * k} color="#000000" opacity={0.9} />
-          <Image
-            source={images.carSide}
-            style={{ position: 'absolute', left: -167 * k, top: 0, width: 540 * k, height: 196 * k }}
-            resizeMode="contain"
-            accessibilityLabel="Mazda 3 хэтчбек, задняя часть"
-          />
-        </View>
+        <CarArt active={active} k={k} />
       </Screen>
       <JournalSheet open={open} onClose={() => setOpen(false)} onResetTrip={onResetTrip} onResetAll={onResetAll} />
     </View>
@@ -489,6 +515,7 @@ const styles = StyleSheet.create({
   },
   journalTitle: { fontSize: 15, fontWeight: '700', color: colors.text },
   journalSub: { fontSize: 12, fontWeight: '500', color: colors.textMuted },
+  ofTank: { fontSize: 16, lineHeight: 24, fontWeight: '400', color: colors.textDim },
   journalArrow: { width: 32, height: 32, borderRadius: 16, backgroundColor: colors.track, alignItems: 'center', justifyContent: 'center' },
   art: { marginTop: 'auto', zIndex: -1 },
 
