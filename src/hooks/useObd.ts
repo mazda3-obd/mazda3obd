@@ -57,6 +57,7 @@ export function mergeSaved(prev: ObdSnapshot | undefined, next: ObdSnapshot): Ob
       rangeAvgL100: keep(next.fuel.rangeAvgL100, prev.fuel.rangeAvgL100),
     },
     tpms: { FL: wheel('FL'), FR: wheel('FR'), RL: wheel('RL'), RR: wheel('RR') },
+    ecus: keep(next.ecus, prev.ecus),
     odometerKm: keep(next.odometerKm, prev.odometerKm),
     odometerAt: keep(next.odometerAt, prev.odometerAt),
   };

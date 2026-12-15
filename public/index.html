@@ -46,6 +46,10 @@
       #root *, #root input, #root button {
         font-family: Manrope, -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif !important;
       }
+      /* Номера прошивок блоков — моноширинным (Text с dataSet={{ mono: '1' }}) */
+      #root [data-mono] {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace !important;
+      }
       #root {
         display: flex;
         height: 100%;

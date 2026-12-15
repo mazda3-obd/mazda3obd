@@ -29,3 +29,18 @@ export const UDS_MODULES: UdsModule[] = RAW.filter((m, i) => RAW.findIndex((x) =
   ...m,
   rx: rxFor(m.tx),
 }));
+
+/**
+ * Блоки, у которых при подключении однократно читается номер калибровки (UDS 22 F188).
+ * demo — реальные номера с Mazda 3 BP 2.5 AWD (2019), из дампа 15.12.2026.
+ */
+export const ECU_FIRMWARE_LIST: { tx: string; name: string; demo: string }[] = [
+  { tx: '7E0', name: 'PCM (Двигатель)', demo: 'PX08-188K2-L' },
+  { tx: '7E1', name: 'TCM (АКПП)', demo: 'PX03-21PS1-E' },
+  { tx: '7B7', name: 'AWD (Полный привод)', demo: 'BEMD-66S07-B' },
+  { tx: '720', name: 'IC (Приборная панель)', demo: 'BDGF-66S14-L' },
+  { tx: '760', name: 'ABS / DSC', demo: 'BCKA-4300F-B' },
+  { tx: '726', name: 'BCM (Кузовная электроника)', demo: 'BEMD-66S02-S' },
+  { tx: '730', name: 'EPS (Электроусилитель руля)', demo: 'BCKA-3216X-C' },
+  { tx: '737', name: 'RCM (Подушки безопасности)', demo: 'BCKA-57K31-D' },
+];

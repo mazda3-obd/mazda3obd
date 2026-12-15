@@ -19,6 +19,15 @@ export function fmtDuration(sec: number): string {
   return `${m} мин ${String(s % 60).padStart(2, '0')} с`;
 }
 
+/** Время работы двигателя: 754 с → «12:34», 3725 с → «1 ч 02 мин». */
+export function fmtRuntime(sec: number): string {
+  const s = Math.max(0, Math.floor(sec));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  if (h > 0) return `${h} ч ${String(m).padStart(2, '0')} мин`;
+  return `${String(m).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+}
+
 const MONTHS = ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
 const MONTHS_NOM = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
 

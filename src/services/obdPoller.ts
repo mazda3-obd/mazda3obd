@@ -1,3 +1,4 @@
+import { ECU_FIRMWARE_LIST } from '../config/udsModules';
 import {
   AWD_PID_STORAGE_KEY,
   AWD_PROBE_PIDS,
@@ -18,6 +19,7 @@ import {
   PidDef,
   PidKey,
   PIDS,
+  rxFor,
   RATE_DIVIDER,
   TccState,
   VOLTAGE_EVERY_N_CYCLES,
@@ -51,6 +53,19 @@ export interface WheelData {
   warn: boolean;
 }
 
+/** Блок управления и номер его калибровки (UDS 22 F188). */
+export interface EcuInfo {
+  tx: string;
+  name: string;
+  /** Блок ответил (положительно или отказом). */
+  alive: boolean;
+  firmware?: string;
+}
+
+/** ASCII из байтов ответа: нулевые и непечатные байты отбрасываются. */
+export const asciiFrom = (bytes: number[]) =>
+  String.fromCharCode(...bytes.filter((b) => b >= 0x20 && b < 0x7f)).trim();
+
 export interface ObdSnapshot {
   values: Partial<Record<PidKey, number>>;
   voltage?: number;
@@ -79,6 +94,10 @@ export interface ObdSnapshot {
   };
   tpms: { FL: WheelData; FR: WheelData; RL: WheelData; RR: WheelData };
   cycleMs?: number;
+  /** Когда прочитано время работы двигателя (011F), мс — для тикающего таймера между опросами. */
+  runtimeAt?: number;
+  /** Блоки управления и прошивки — читаются один раз за подключение. */
+  ecus?: EcuInfo[];
   /** Пробег по одометру (PID 01A6), если блок его отдаёт. */
   odometerKm?: number;
   /** Когда пробег был прочитан последний раз (мс). */
@@ -148,6 +167,44 @@ export class ObdPoller {
   }
 
   private range: RangeConsumption;
+  private ecus?: EcuInfo[];
+
+  /**
+   * Однократно за подключение: номер калибровки (22 F188) у 8 блоков. Многокадровый ответ —
+   * с явным Flow Control на адрес блока; после — адаптер возвращается в режим опроса.
+   * Если пришла пауза (диагностика), чтение прерывается и повторяется в следующем цикле.
+   */
+  private async readEcuIds(): Promise<void> {
+    const out: EcuInfo[] = [];
+    const t = this.transport;
+    try {
+      for (const m of ECU_FIRMWARE_LIST) {
+        if (!this.running || this.pauseState) return;
+        const rx = rxFor(m.tx);
+        let info: EcuInfo = { tx: m.tx, name: m.name, alive: false };
+        try {
+          await t.send(`ATSH ${m.tx}`);
+          await t.send(`ATCRA ${rx}`);
+          await t.send(`ATFCSH ${m.tx}`);
+          await t.send('ATFCSD 300000');
+          await t.send('ATFCSM 1');
+          const r = extractPayload(await t.send('22F188', 1500), '22F188');
+          const fw = r.ok ? asciiFrom(r.bytes) : '';
+          info = { ...info, alive: r.ok || r.error === 'NEGATIVE', firmware: fw || undefined };
+        } catch (e) {
+          if (!t.isConnected()) throw e;
+        }
+        out.push(info);
+      }
+      this.ecus = out;
+    } finally {
+      this.currentEcu = undefined;
+      if (t.isConnected()) {
+        await t.send('ATFCSM 0').catch(() => undefined);
+        await t.send('ATCRA').catch(() => undefined);
+      }
+    }
+  }
 
   onSnapshot(cb: (s: ObdSnapshot) => void) {
     this.listeners.add(cb);
@@ -390,6 +447,14 @@ export class ObdPoller {
       this.lastCycleMs = Date.now() - t0;
       const snap = this.snapshot();
       this.listeners.forEach((cb) => cb(snap));
+      // Прошивки блоков — один раз, уже после первого снимка, чтобы данные появились сразу.
+      if (!this.ecus && this.running && !this.pauseState) {
+        try {
+          await this.readEcuIds();
+        } catch {
+          // связь пропала — разберётся следующий цикл
+        }
+      }
       await sleep(5); // уступаем JS-потоку
     }
   }
@@ -439,6 +504,8 @@ export class ObdPoller {
         RR: wheel(v.tpPressRR, v.tpTempRR),
       },
       cycleMs: this.lastCycleMs,
+      runtimeAt: v.runtime !== undefined ? this.stamps.runtime : undefined,
+      ecus: this.ecus,
       odometerKm: this.odometerKm,
       odometerAt: this.odometerAt,
       updatedAt: Date.now(),

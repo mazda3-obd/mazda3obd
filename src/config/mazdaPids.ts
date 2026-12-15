@@ -52,6 +52,8 @@ export const LIMITS = {
   atfValid: { min: -40, max: 180 },
   coolant: { coldBelow: 70, hotAbove: 105 },
   tpms: { lowBar: 2.2, highBar: 2.7 },
+  /** Долгосрочная коррекция топлива: за пределами ±12 % — повод проверить подсос воздуха или форсунки. */
+  ltftWarnPct: 12,
 };
 
 // ───────────────────────── Блоки (CAN-заголовки) ─────────────────────────
@@ -133,6 +135,9 @@ export type PidKey =
   | 'fuelLevel'
   | 'maf'
   | 'fuelRate'
+  | 'runtime'
+  | 'railPressure'
+  | 'ltft'
   | 'oilTemp'
   | 'atfTemp'
   | 'gearRaw'
@@ -204,6 +209,11 @@ export const PIDS: PidDef[] = [
   { key: 'fuelRate', label: 'Расход топлива', ecu: 'BROADCAST', command: '019D', bytes: 2, unit: 'g/s', rate: 'fast', decode: (d) => AB(d) * 0.02, valid: (v) => v >= 0 && v <= 40 },
   { key: 'coolant', label: 'ОЖ', ecu: 'BROADCAST', command: '0105', bytes: 1, unit: '°C', rate: 'medium', decode: (d) => A(d) - 40 },
   { key: 'iat', label: 'Впуск', ecu: 'BROADCAST', command: '010F', bytes: 1, unit: '°C', rate: 'medium', decode: (d) => A(d) - 40 },
+  { key: 'runtime', label: 'Работа ДВС', ecu: 'BROADCAST', command: '011F', bytes: 2, unit: 's', rate: 'medium', decode: AB },
+  // Fuel rail gauge pressure (GDI): (A*256+B)*10 кПа → бар. Дамп: 05 3E → 134 бар на холостых.
+  { key: 'railPressure', label: 'Топливная рампа', ecu: 'BROADCAST', command: '0123', bytes: 2, unit: 'bar', rate: 'medium', decode: (d) => (AB(d) * 10) / 100 },
+  // Долгосрочная коррекция топлива, банк 1. Дамп: 76 → −7.8 %.
+  { key: 'ltft', label: 'Коррекция LTFT', ecu: 'BROADCAST', command: '0107', bytes: 1, unit: '%', rate: 'medium', decode: (d) => ((A(d) - 128) * 100) / 128 },
   { key: 'fuelLevel', label: 'Топливо', ecu: 'BROADCAST', command: '012F', bytes: 1, unit: '%', rate: 'slow', decode: (d) => (A(d) * 100) / 255 },
 
   // ── PCM / TCM (UDS Mode 22) ──

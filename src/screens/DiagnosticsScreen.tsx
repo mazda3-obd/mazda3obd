@@ -1,13 +1,15 @@
 import React, { useState } from 'react';
 import { XrayCar } from '../components/XrayCar';
 import { images } from '../assets/images';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SensorLogCard } from '../components/SensorLogCard';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { Icon } from '../components/ui/Icon';
 import { Bar, BigNumber, Capsule, Panel, Screen, SubLine, Tile, Tiles, TopBar } from '../components/ui/Screen';
 import { clearDtc, DTC_KIND_LABEL, DtcEntry, DtcKind, dtcSearchUrl, DtcScanResult, ecuName, ModuleStatus, scanDtc } from '../services/dtcService';
+import { ECU_FIRMWARE_LIST } from '../config/udsModules';
+import { EcuInfo } from '../services/obdPoller';
 import { ObdTransport } from '../services/transport';
 import { colors, fmt, num, sectionTitle } from '../theme';
 import { confirmAction } from '../utils/confirm';
@@ -23,6 +25,8 @@ interface Props {
   linkReady: boolean;
   /** Напряжение из фонового опроса — пока не было сканирования. */
   voltage?: number;
+  /** Блоки и прошивки, прочитанные при подключении. */
+  ecus?: EcuInfo[];
 }
 
 const KIND_STYLE: Record<DtcKind, { fg: string; bg: string; border: string }> = {
@@ -217,6 +221,59 @@ function ModulesCard({ r }: { r?: DtcScanResult }) {
   );
 }
 
+// ───────────── Блоки управления и прошивки ─────────────
+
+const MONO = Platform.select({ ios: 'Menlo', android: 'monospace', default: 'ui-monospace, SFMono-Regular, Menlo, monospace' });
+
+/** В вебе общий шрифт задан через !important — моноширинный включается атрибутом data-mono. */
+const MONO_PROPS = { dataSet: { mono: '1' } } as object;
+
+function EcuCard({ ecus }: { ecus?: EcuInfo[] }) {
+  const [open, setOpen] = useState(false);
+  const list: EcuInfo[] = ecus ?? ECU_FIRMWARE_LIST.map((m) => ({ tx: m.tx, name: m.name, alive: false }));
+  const alive = list.filter((m) => m.alive).length;
+  return (
+    <Card style={{ gap: 12 }}>
+      <Pressable
+        onPress={() => setOpen((o) => !o)}
+        style={styles.rowBetween}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        accessibilityLabel={`Блоки управления, ${list.length}, на связи ${ecus ? alive : 'нет данных'}`}
+        hitSlop={8}
+      >
+        <Text style={sectionTitle}>Блоки управления ({list.length})</Text>
+        <View style={[styles.baseline, { alignItems: 'center' }]}>
+          {ecus ? <Text style={[styles.muted, num]}>{alive}/{list.length}</Text> : null}
+          <View style={{ transform: [{ rotate: open ? '180deg' : '0deg' }] }}>
+            <Icon name="chevron" size={18} color={colors.textMuted} />
+          </View>
+        </View>
+      </Pressable>
+      {open ? (
+        <View style={{ gap: 2 }}>
+          {list.map((m) => (
+            <View
+              key={m.tx}
+              style={styles.monRow}
+              accessible
+              accessibilityLabel={`${m.name}, адрес ${m.tx}: ${m.alive ? 'на связи' : 'нет ответа'}${m.firmware ? `, прошивка ${m.firmware}` : ''}`}
+            >
+              <View style={[styles.ecuDot, { backgroundColor: m.alive ? colors.ok : colors.textMuted, opacity: m.alive ? 1 : 0.4 }]} />
+              <View style={{ flex: 1, minWidth: 0, gap: 1, paddingVertical: 6 }}>
+                <Text style={[styles.monLabel, { fontSize: 13 }]} numberOfLines={1}>{m.name}</Text>
+                <Text style={[styles.ecu, num]}>0x{m.tx}</Text>
+              </View>
+              <Text {...MONO_PROPS} style={[styles.firmware, { fontFamily: MONO }, !m.firmware && { color: colors.textMuted }]}>{m.firmware ?? '—'}</Text>
+            </View>
+          ))}
+          {!ecus ? <Text style={[styles.muted, { marginTop: 8 }]}>Номера прошивок читаются один раз при подключении адаптера.</Text> : null}
+        </View>
+      ) : null}
+    </Card>
+  );
+}
+
 // ───────────── Мониторы готовности ─────────────
 
 function Readiness({ r }: { r?: DtcScanResult }) {
@@ -267,7 +324,7 @@ function Readiness({ r }: { r?: DtcScanResult }) {
 
 // ───────────── Экран ─────────────
 
-export function DiagnosticsScreen({ runExclusive, linkReady, voltage, active = true }: Props) {
+export function DiagnosticsScreen({ runExclusive, linkReady, voltage, ecus, active = true }: Props) {
   const [result, setResult] = useState<DtcScanResult>();
   const [busy, setBusy] = useState<'scan' | 'clear' | undefined>();
   const [error, setError] = useState<string>();
@@ -343,6 +400,7 @@ export function DiagnosticsScreen({ runExclusive, linkReady, voltage, active = t
       <DtcList r={result} />
       <Readiness r={result} />
       <ModulesCard r={result} />
+      <EcuCard ecus={ecus} />
 
       <Panel>
         <Pressable
@@ -415,6 +473,8 @@ const styles = StyleSheet.create({
   okText: { fontSize: 14, fontWeight: '600', color: colors.textSecondary },
 
   monRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 40, borderBottomWidth: 1, borderBottomColor: colors.border },
+  ecuDot: { width: 8, height: 8, borderRadius: 4, marginRight: 10 },
+  firmware: { marginLeft: 10, flexShrink: 0, fontSize: 12, fontWeight: '600', color: colors.text },
   monLabel: { fontSize: 14, fontWeight: '500', color: colors.text, flexShrink: 1 },
 
   hint: { marginHorizontal: 8, flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: 16, borderWidth: 1, borderColor: colors.warningBorder, backgroundColor: colors.warningBg },

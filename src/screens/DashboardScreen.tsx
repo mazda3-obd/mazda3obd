@@ -85,7 +85,7 @@ export default function DashboardScreen() {
         <MaintenanceScreen active={tab === 'service'} />
       </View>
       <View style={page('diag')}>
-        <DiagnosticsScreen active={tab === 'diag'} runExclusive={obd.runExclusive} linkReady={linkReady} voltage={s.voltage} />
+        <DiagnosticsScreen active={tab === 'diag'} ecus={s.ecus} runExclusive={obd.runExclusive} linkReady={linkReady} voltage={s.voltage} />
       </View>
 
       <TabBar tabs={TABS} active={tab} onChange={setTab} />

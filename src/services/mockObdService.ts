@@ -12,6 +12,7 @@ import {
   TIRE_CIRCUMFERENCE_M,
 } from '../config/mazdaPids';
 import { AIR_FUEL_RATIO, rxFor } from '../config/mazdaPids';
+import { ECU_FIRMWARE_LIST } from '../config/udsModules';
 import { encodeDtc } from './dtcService';
 import { ObdTransport } from './transport';
 
@@ -81,6 +82,8 @@ interface SimState {
   awdOil: number;
   iat: number;
   fuelPct: number;
+  /** Время работы двигателя, с (PID 011F). */
+  runtime: number;
   tireP: [number, number, number, number]; // кПа
   tireT: [number, number, number, number]; // °C
 }
@@ -119,6 +122,7 @@ export class MockObdService implements ObdTransport {
     awdOil: 15,
     iat: 24,
     fuelPct: 72,
+    runtime: 754,
     // Холодные шины; RR чуть спущена, чтобы показать предупреждение.
     tireP: [235, 236, 233, 212],
     tireT: [16, 16, 15, 15],
@@ -165,6 +169,13 @@ export class MockObdService implements ObdTransport {
       const alive = ['PCM', 'TCM', 'AWD', 'IC'].includes(this.header) || this.rawTx === ABS_TX;
       if (!alive) return 'NO DATA';
       return (this.headers ? this.isoTp(rxFor(this.rawTx), [0x7e, 0x00]) : ['7E00']).join('\r');
+    }
+    if (c === '22F188') {
+      // Номер калибровки: многокадровый ответ 62 F1 88 + ASCII, добитый нулями.
+      const fw = ECU_FIRMWARE_LIST.find((m) => m.tx === this.rawTx)?.demo;
+      if (!fw) return 'NO DATA';
+      const data = [0x62, 0xf1, 0x88, ...[...fw].map((ch) => ch.charCodeAt(0)), ...Array(24 - fw.length).fill(0)];
+      return (this.headers ? this.isoTp(rxFor(this.rawTx), data) : this.isoTp('', data)).join('\r');
     }
     const diag = this.diagnostics(c);
     if (diag !== undefined) return diag;
@@ -304,6 +315,10 @@ export class MockObdService implements ObdTransport {
       case 'fuelLevel': return hex((s.fuelPct * 255) / 100);
       case 'oilTemp': return hex(s.oil + 40);
       case 'atfTemp': return hex(Math.round(s.atf * 10) & 0xffff, 2);
+      case 'runtime': return hex(Math.floor(s.runtime), 2);
+      // Рампа GDI: ~134 бар на холостых, до ~200 под нагрузкой; LTFT около −3 %.
+      case 'railPressure': return s.rpm > 0 ? hex((134 + 70 * s.throttle + noise(0.6)) * 10, 2) : hex(0, 2);
+      case 'ltft': return hex(128 + ((-3.1 + noise(0.2)) * 128) / 100);
       case 'fuelRate': return hex(this.maf() / AIR_FUEL_RATIO / 0.02, 2);
       case 'gearRaw': {
         const g = s.selector === 'D' ? String(s.gear) : s.selector;
@@ -370,6 +385,7 @@ export class MockObdService implements ObdTransport {
     s.speed = clamp(approach(s.speed, target, maxAccel * 3.6 * dt), 0, 220);
     s.accel = ((s.speed - prevSpeed) / 3.6) / dt;
     s.odoKm += (s.speed * dt) / 3600;
+    s.runtime = s.rpm > 0 ? s.runtime + dt : 0;
     s.throttle = clamp(s.accel > 0.05 ? 0.25 + s.accel / 4.5 : s.speed > 5 && s.phase !== 'brake' ? 0.24 : 0.02, 0, 1);
 
     // Передачи
