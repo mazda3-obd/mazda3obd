@@ -31,6 +31,9 @@ import {
   gearFromRatio,
   InstantFuel,
   instantConsumption,
+  litersPerHour,
+  rangeKmFrom,
+  RangeConsumption,
   isAnsweredWithoutValue,
   kpaToBar,
   kpaToPsi,
@@ -67,6 +70,10 @@ export interface ObdSnapshot {
     instant?: InstantFuel;
     levelPct?: number;
     levelL?: number;
+    /** Средний расход в движении, по которому считается запас хода, л/100 км. */
+    rangeAvgL100?: number;
+    /** Запас хода до лампы резерва, км. */
+    rangeKm?: number;
     trip: TripSnapshot['trip'];
     total: TripSnapshot['total'];
   };
@@ -90,6 +97,8 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export interface PollerOptions {
   /** Запоминать найденный PID AWD в localStorage (не для симулятора). */
   persistAwd?: boolean;
+  /** Средний расход в движении для запаса хода. По умолчанию — в памяти, без сохранения. */
+  range?: RangeConsumption;
 }
 
 function readSavedAwd(raw: string | null): AwdPidChoice | undefined {
@@ -134,7 +143,11 @@ export class ObdPoller {
     private transport: ObdTransport,
     private trip: TripComputer,
     private opts: PollerOptions = {},
-  ) {}
+  ) {
+    this.range = opts.range ?? new RangeConsumption(false);
+  }
+
+  private range: RangeConsumption;
 
   onSnapshot(cb: (s: ObdSnapshot) => void) {
     this.listeners.add(cb);
@@ -214,6 +227,7 @@ export class ObdPoller {
   stop() {
     this.running = false;
     this.trip.pause();
+    this.range.pause();
     this.releasePause();
   }
 
@@ -306,6 +320,7 @@ export class ObdPoller {
       if (this.pauseState) {
         const ps = this.pauseState;
         this.trip.pause();
+        this.range.pause();
         ps.ack();
         await ps.release;
         continue;
@@ -354,6 +369,7 @@ export class ObdPoller {
         if (!this.transport.isConnected()) {
           this.running = false;
           this.trip.pause();
+          this.range.pause();
           this.releasePause();
           this.fail('Связь с адаптером потеряна');
           return;
@@ -364,9 +380,12 @@ export class ObdPoller {
         await sleep(200);
       }
 
-      const { speed, maf } = this.values;
-      if (speed !== undefined && maf !== undefined) {
-        this.trip.update(maf, speed, Math.max(this.stamps.speed ?? 0, this.stamps.maf ?? 0));
+      const { speed, maf, fuelRate } = this.values;
+      const lph = litersPerHour(fuelRate, maf);
+      if (speed !== undefined && lph !== undefined) {
+        const ts = Math.max(this.stamps.speed ?? 0, fuelRate !== undefined ? this.stamps.fuelRate ?? 0 : this.stamps.maf ?? 0);
+        this.trip.updateLph(lph, speed, ts);
+        this.range.update(lph, speed, ts);
       }
       this.lastCycleMs = Date.now() - t0;
       const snap = this.snapshot();
@@ -405,9 +424,11 @@ export class ObdPoller {
         pid: this.awd?.choice.command,
       },
       fuel: {
-        instant: instantConsumption(v.maf, v.speed),
+        instant: instantConsumption(litersPerHour(v.fuelRate, v.maf), v.speed),
         levelPct: v.fuelLevel,
         levelL: fuelLiters(v.fuelLevel),
+        rangeAvgL100: this.range.avgL100,
+        rangeKm: rangeKmFrom(fuelLiters(v.fuelLevel), this.range.avgL100),
         trip: t.trip,
         total: t.total,
       },

@@ -3,7 +3,9 @@ import {
   AIR_FUEL_RATIO,
   FINAL_DRIVES,
   FUEL_DENSITY_G_PER_L,
+  FUEL_RESERVE_L,
   FUEL_TANK_LITERS,
+  RANGE_CONSUMPTION,
   GEAR_BYTE_MAP,
   GEAR_MATCH_TOLERANCE,
   GEAR_RATIOS,
@@ -136,15 +138,26 @@ export function litersPerHourFromMaf(mafGs: number): number {
   return (mafGs * 3600) / (AIR_FUEL_RATIO * FUEL_DENSITY_G_PER_L);
 }
 
+/** Мгновенный расход в л/ч по массовому расходу топлива (PID 019D, г/с). */
+export function litersPerHourFromFuelRate(fuelGs: number): number {
+  return (fuelGs * 3600) / FUEL_DENSITY_G_PER_L;
+}
+
+/** Расход в л/ч: точный 019D, если блок его отдаёт, иначе оценка по MAF. */
+export function litersPerHour(fuelRateGs: number | undefined, mafGs: number | undefined): number | undefined {
+  if (fuelRateGs !== undefined) return litersPerHourFromFuelRate(fuelRateGs);
+  if (mafGs !== undefined) return litersPerHourFromMaf(mafGs);
+  return undefined;
+}
+
 export interface InstantFuel {
   value: number;
   unit: 'L/100km' | 'L/h';
   litersPerHour: number;
 }
 
-export function instantConsumption(mafGs: number | undefined, speedKmh: number | undefined): InstantFuel | undefined {
-  if (mafGs === undefined) return undefined;
-  const lph = litersPerHourFromMaf(mafGs);
+export function instantConsumption(lph: number | undefined, speedKmh: number | undefined): InstantFuel | undefined {
+  if (lph === undefined) return undefined;
   if (speedKmh !== undefined && speedKmh > 3) {
     return { value: (lph / speedKmh) * 100, unit: 'L/100km', litersPerHour: lph };
   }
@@ -153,6 +166,13 @@ export function instantConsumption(mafGs: number | undefined, speedKmh: number |
 
 export function fuelLiters(levelPct: number | undefined): number | undefined {
   return levelPct === undefined ? undefined : (levelPct / 100) * FUEL_TANK_LITERS;
+}
+
+/** Запас хода, км: литры сверх резерва лампы ÷ средний расход в движении. */
+export function rangeKmFrom(levelL: number | undefined, avgL100: number | undefined): number | undefined {
+  if (levelL === undefined) return undefined;
+  const avg = avgL100 !== undefined && Number.isFinite(avgL100) && avgL100 > 0 ? avgL100 : RANGE_CONSUMPTION.defaultL100;
+  return Math.max(0, Math.round(((levelL - FUEL_RESERVE_L) / avg) * 100));
 }
 
 export const kpaToBar = (kpa: number) => kpa / 100;
@@ -218,8 +238,13 @@ export class TripComputer {
     }
   }
 
+  /** Расход по MAF (г/с). */
   update(mafGs: number, speedKmh: number, timestampMs: number): void {
-    const lph = litersPerHourFromMaf(mafGs);
+    this.updateLph(litersPerHourFromMaf(mafGs), speedKmh, timestampMs);
+  }
+
+  /** Расход в л/ч (019D или MAF) и скорость. */
+  updateLph(lph: number, speedKmh: number, timestampMs: number): void {
     if (this.last) {
       const dt = (timestampMs - this.last.t) / 1000;
       if (dt > 0 && dt <= MAX_DT_S) {
@@ -260,5 +285,68 @@ export class TripComputer {
       trip: { ...this.trip, avgL100: avg(this.trip), durationS: this.durationS },
       total: { ...this.total, avgL100: avg(this.total) },
     };
+  }
+}
+
+// ───────────────────────── Расход для запаса хода ─────────────────────────
+
+const RANGE_KEY = 'mazda3obd.rangeAvg.v1';
+const clampL100 = (v: number) => Math.min(RANGE_CONSUMPTION.maxL100, Math.max(RANGE_CONSUMPTION.minL100, v));
+
+/**
+ * Скользящий средний расход только в движении: интегрируются интервалы, где скорость выше
+ * minSpeedKmh, и после каждого отрезка segmentKm среднее сдвигается к расходу отрезка.
+ * Стояние и холостой ход на запас хода не влияют. Хранится в localStorage между подключениями.
+ */
+export class RangeConsumption {
+  private avg = RANGE_CONSUMPTION.defaultL100;
+  private segFuelL = 0;
+  private segKm = 0;
+  private sessionKm = 0;
+  private last?: { t: number; lph: number; speed: number };
+
+  /** persist = false — для симулятора: реальное среднее не трогается. */
+  constructor(private readonly persist = true) {}
+
+  async load(): Promise<void> {
+    if (!this.persist) return;
+    try {
+      const raw = await storage.getItem(RANGE_KEY);
+      const v = raw ? (JSON.parse(raw) as { avgL100?: number }).avgL100 : undefined;
+      if (typeof v === 'number' && Number.isFinite(v)) this.avg = clampL100(v);
+    } catch {
+      // битая запись — остаётся значение по умолчанию
+    }
+  }
+
+  get avgL100(): number {
+    return this.avg;
+  }
+
+  update(lph: number, speedKmh: number, timestampMs: number): void {
+    const { minSpeedKmh, minSessionKm, segmentKm, alpha } = RANGE_CONSUMPTION;
+    const prev = this.last;
+    this.last = { t: timestampMs, lph, speed: speedKmh };
+    if (!prev) return;
+    const dt = (timestampMs - prev.t) / 1000;
+    if (dt <= 0 || dt > MAX_DT_S) return;
+    const dist = (((prev.speed + speedKmh) / 2) * dt) / 3600;
+    this.sessionKm += dist;
+    if (prev.speed <= minSpeedKmh || speedKmh <= minSpeedKmh) return;
+    this.segFuelL += (((prev.lph + lph) / 2) * dt) / 3600;
+    this.segKm += dist;
+    if (this.segKm < segmentKm) return;
+    if (this.sessionKm > minSessionKm) {
+      const seg = clampL100((this.segFuelL / this.segKm) * 100);
+      this.avg = clampL100(this.avg + alpha * (seg - this.avg));
+      if (this.persist) void storage.setItem(RANGE_KEY, JSON.stringify({ avgL100: this.avg })).catch(() => undefined);
+    }
+    this.segFuelL = 0;
+    this.segKm = 0;
+  }
+
+  /** Разрыв связи: следующий интервал не интегрируется. */
+  pause(): void {
+    this.last = undefined;
   }
 }

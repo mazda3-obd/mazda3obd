@@ -5,6 +5,7 @@ import { images } from '../assets/images';
 import { DashHeader, LinkProps } from '../components/DashHeader';
 import { SpinWheel, useDriveIn, useFade, useShift } from '../components/ui/DriveIn';
 import { Bar, blur, BigNumber, Glow, Screen, SubLine, Tile, Tiles } from '../components/ui/Screen';
+import { rangeKmFrom } from '../services/obdParser';
 import { ObdSnapshot } from '../services/obdPoller';
 import { colors, fmt, num, UI_LIMITS } from '../theme';
 
@@ -14,12 +15,12 @@ interface Props extends LinkProps {
   active?: boolean;
 }
 
-/** Запас хода, км: литры в баке ÷ общий средний расход × 100. */
+/**
+ * Запас хода, км: (литры − резерв лампы 3.5 л) ÷ средний расход в движении × 100.
+ * Старый сохранённый снимок без среднего — по расходу по умолчанию 9.2 л/100.
+ */
 export function rangeKm(fuel: ObdSnapshot['fuel']): number | undefined {
-  const l = fuel.levelL;
-  const avg = fuel.total.avgL100;
-  if (l === undefined || avg === undefined || !Number.isFinite(avg) || avg <= 0) return undefined;
-  return (l / avg) * 100;
+  return fuel.rangeKm ?? rangeKmFrom(fuel.levelL, fuel.rangeAvgL100);
 }
 
 function GearValue({ gear, tcc }: { gear?: string; tcc: boolean }) {

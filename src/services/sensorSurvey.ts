@@ -35,14 +35,43 @@ export interface SurveyReport {
   supported01: Record<string, string[]>;
   /** Блоки, ответившие хоть на что-то. */
   aliveModules: string[];
+  /** Итоги переборов диапазонов: в entries попадают только положительные ответы 62 …. */
+  sweeps?: SweepSummary[];
   entries: SurveyEntry[];
+}
+
+export interface SweepSummary {
+  tx: string;
+  /** «220200–2203FF». */
+  range: string;
+  ok: number;
+  nrc: number;
+  none: number;
+  /** Блок замолчал подряд SWEEP_SILENCE_LIMIT раз — перебор прерван. */
+  stopped?: boolean;
 }
 
 export const SENSOR_LOG_KEY = 'mazda3obd.sensorLog.v1';
 
 const TIMEOUT_MS = 2_500;
-/** Диапазон DID, который перебирается целиком у АКПП и AWD (там живут Mazda-параметры трансмиссии). */
-const RANGE_1E = Array.from({ length: 256 }, (_, i) => `221E${i.toString(16).toUpperCase().padStart(2, '0')}`);
+const did = (n: number) => '22' + n.toString(16).toUpperCase().padStart(4, '0');
+/** Диапазон DID [from, to] включительно. */
+export const didRange = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => did(from + i));
+
+/**
+ * Переборы для поиска PID блоков Mazda BP (BEMD / BDGF). 221E00–221EFF у АКПП и AWD уже снят
+ * (дамп 15.12.2026), поэтому здесь новые диапазоны: AWD — 0200–03FF и 2000–23FF,
+ * приборка и BCM — 2A00–2BFF и 0200–02FF (давление и температура шин TPMS).
+ */
+export const SWEEPS: Record<string, [number, number][]> = {
+  [ECUS.AWD.tx]: [[0x0200, 0x03ff], [0x2000, 0x23ff]],
+  [ECUS.IC.tx]: [[0x2a00, 0x2bff], [0x0200, 0x02ff]],
+  '726': [[0x2a00, 0x2bff], [0x0200, 0x02ff]],
+};
+/** Столько тишины подряд — блок перестал отвечать, перебор этого диапазона прерывается. */
+const SWEEP_SILENCE_LIMIT = 8;
+const sweepSize = (tx: string) => (SWEEPS[tx] ?? []).reduce((n, [a, b]) => n + b - a + 1, 0);
+const sweepLabel = (r: [number, number]) => `${did(r[0])}–${did(r[1])}`;
 /** Идентификация блока (номер детали, версия ПО, номер железа) — без VIN и серийного номера. */
 const ID_DIDS = ['22F187', '22F188', '22F191'];
 
@@ -53,8 +82,6 @@ interface Module {
   rx: string;
   name: string;
   dids: string[];
-  /** Перебрать весь 221E00–221EFF, если блок на связи. */
-  range1e?: boolean;
 }
 
 /** Блоки и DID-ы для обхода: всё из конфигурации + кандидаты AWD + идентификация. */
@@ -63,8 +90,8 @@ export function surveyModules(): Module[] {
   const byTx = (tx: string) => mode22.filter((p) => ECUS[p.ecu].tx === tx || (p.fallbackEcu && ECUS[p.fallbackEcu].tx === tx)).map((p) => p.command);
   const list: Module[] = [
     { tx: ECUS.PCM.tx, rx: rxFor(ECUS.PCM.tx), name: 'PCM (двигатель)', dids: byTx(ECUS.PCM.tx) },
-    { tx: ECUS.TCM.tx, rx: rxFor(ECUS.TCM.tx), name: 'TCM (АКПП)', dids: byTx(ECUS.TCM.tx), range1e: true },
-    { tx: ECUS.AWD.tx, rx: rxFor(ECUS.AWD.tx), name: 'i-Activ AWD', dids: [...AWD_PROBE_PIDS, '221E30', '221E31', ...byTx(ECUS.AWD.tx)], range1e: true },
+    { tx: ECUS.TCM.tx, rx: rxFor(ECUS.TCM.tx), name: 'TCM (АКПП)', dids: byTx(ECUS.TCM.tx) },
+    { tx: ECUS.AWD.tx, rx: rxFor(ECUS.AWD.tx), name: 'i-Activ AWD', dids: [...AWD_PROBE_PIDS, '221E30', '221E31', ...byTx(ECUS.AWD.tx)] },
     { tx: ECUS.IC.tx, rx: rxFor(ECUS.IC.tx), name: 'Приборка / TPMS', dids: byTx(ECUS.IC.tx) },
     ...UDS_MODULES.map((m) => ({ tx: m.tx, rx: m.rx, name: m.name, dids: [] as string[] })),
   ];
@@ -73,7 +100,6 @@ export function surveyModules(): Module[] {
     const prev = seen.get(m.tx);
     if (prev) {
       prev.dids = [...new Set([...prev.dids, ...m.dids])];
-      prev.range1e ||= m.range1e;
     } else seen.set(m.tx, { ...m, dids: [...new Set(m.dids)] });
   }
   return [...seen.values()];
@@ -121,9 +147,10 @@ export async function runSensorSurvey(
   const entries: SurveyEntry[] = [];
   const supported01: Record<string, string[]> = {};
   const alive = new Set<string>();
+  const sweeps: SweepSummary[] = [];
   const modules = surveyModules();
   // Оценка объёма для прогресса: адаптер + карта PID + значения + блоки.
-  let total = 4 + 8 + 40 + modules.reduce((n, m) => n + 1 + ID_DIDS.length + m.dids.length + (m.range1e ? RANGE_1E.length : 0), 0);
+  let total = 4 + 8 + 40 + modules.reduce((n, m) => n + 1 + ID_DIDS.length + m.dids.length + sweepSize(m.tx), 0);
   let done = 0;
   const step = (label: string) => opts.onProgress?.(Math.min(++done, total), total, label);
 
@@ -199,23 +226,53 @@ export async function runSensorSurvey(
       const responded = [tp, ...ids].some((e) => e.status === 'ok' || e.status === 'negative');
       if (!responded) {
         // Блок молчит — остальные запросы к нему только тратят время.
-        total -= m.dids.length + (m.range1e ? RANGE_1E.length : 0);
+        total -= m.dids.length + sweepSize(m.tx);
         continue;
       }
       alive.add(m.rx);
       const known = (cmd: string) => PIDS.find((p) => p.command === cmd)?.label;
       for (const d of m.dids) await ask('uds', m.tx, d, `${m.name}: ${known(d) ?? 'кандидат'}`, m.rx);
-      if (m.range1e) {
-        for (const d of RANGE_1E) {
+      for (const r of SWEEPS[m.tx] ?? []) {
+        const sum: SweepSummary = { tx: m.tx, range: sweepLabel(r), ok: 0, nrc: 0, none: 0 };
+        sweeps.push(sum);
+        const list = didRange(r[0], r[1]);
+        let silent = 0;
+        for (let i = 0; i < list.length; i++) {
+          const d = list[i];
           if (m.dids.includes(d)) {
             step(d);
             continue;
           }
-          await ask('uds', m.tx, d, `${m.name}: перебор 1Exx`, m.rx);
+          // В журнал — только положительные ответы, отказы и тишина идут в счётчики.
+          let raw = '';
+          let res: { status: SurveyStatus; detail?: string };
+          try {
+            raw = await t.send(d, TIMEOUT_MS);
+            res = judge(raw, d, m.rx);
+          } catch (e) {
+            if (!t.isConnected()) throw e;
+            res = { status: 'error' };
+          }
+          step(`${m.name}: ${d}`);
+          if (res.status === 'ok') {
+            sum.ok++;
+            entries.push({ section: 'uds', tx: m.tx, cmd: d, label: `${m.name}: перебор`, raw: cleanLines(raw).join(' / '), ...res });
+            silent = 0;
+          } else if (res.status === 'negative') {
+            sum.nrc++;
+            silent = 0;
+          } else {
+            sum.none++;
+            if (++silent >= SWEEP_SILENCE_LIMIT) {
+              sum.stopped = true;
+              for (let j = i + 1; j < list.length; j++) step(list[j]);
+              break;
+            }
+          }
         }
       }
     }
-    return { startedAt, finishedAt: Date.now(), demo: !!opts.demo, voltage, supported01, aliveModules: [...alive], entries };
+    return { startedAt, finishedAt: Date.now(), demo: !!opts.demo, voltage, supported01, aliveModules: [...alive], sweeps, entries };
   } finally {
     if (t.isConnected()) {
       for (const c of ['ATFCSM 0', 'ATH0', 'ATSH 7DF', 'ATCRA']) await t.send(c).catch(() => undefined);
@@ -251,15 +308,14 @@ export function surveyToText(r: SurveyReport): string {
   const txs = [...new Set(uds.map((e) => e.tx))];
   for (const tx of txs) {
     const list = uds.filter((e) => e.tx === tx);
-    const range = list.filter((e) => e.label?.endsWith('перебор 1Exx'));
+    const range = list.filter((e) => e.label?.endsWith(': перебор'));
     const rest = list.filter((e) => !range.includes(e));
     out.push(`-- ${tx} → ${rxFor(tx)} · ${rest[0]?.label?.split(':')[0] ?? ''}`);
     for (const e of rest) out.push(`${STATUS_MARK[e.status]} ${e.cmd}  ${e.detail ?? ''}${e.label ? `   [${e.label.split(': ')[1] ?? e.label}]` : ''}`);
-    if (range.length) {
-      const okRange = range.filter((e) => e.status === 'ok');
-      const nrc = range.filter((e) => e.status === 'negative').length;
-      out.push(`   перебор 221E00–221EFF: ответили ${okRange.length}, отказов ${nrc}, тишина ${range.length - okRange.length - nrc}`);
-      for (const e of okRange) out.push(`OK  ${e.cmd}  ${e.detail ?? ''}`);
+    for (const sw of (r.sweeps ?? []).filter((x) => x.tx === tx)) {
+      out.push(`   перебор ${sw.range}: ответили ${sw.ok}, отказов ${sw.nrc}, тишина ${sw.none}${sw.stopped ? ' · прерван: блок замолчал' : ''}`);
+      const [from, to] = sw.range.split('–');
+      for (const e of range) if (e.cmd >= from && e.cmd <= to) out.push(`OK  ${e.cmd}  ${e.detail ?? ''}`);
     }
   }
   out.push('');

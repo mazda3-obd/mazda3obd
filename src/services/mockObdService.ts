@@ -11,7 +11,7 @@ import {
   TccState,
   TIRE_CIRCUMFERENCE_M,
 } from '../config/mazdaPids';
-import { rxFor } from '../config/mazdaPids';
+import { AIR_FUEL_RATIO, rxFor } from '../config/mazdaPids';
 import { encodeDtc } from './dtcService';
 import { ObdTransport } from './transport';
 
@@ -303,7 +303,8 @@ export class MockObdService implements ObdTransport {
       case 'iat': return hex(s.iat + 40);
       case 'fuelLevel': return hex((s.fuelPct * 255) / 100);
       case 'oilTemp': return hex(s.oil + 40);
-      case 'atfTemp': return hex((s.atf + 40) * 10, 2);
+      case 'atfTemp': return hex(Math.round(s.atf * 10) & 0xffff, 2);
+      case 'fuelRate': return hex(this.maf() / AIR_FUEL_RATIO / 0.02, 2);
       case 'gearRaw': {
         const g = s.selector === 'D' ? String(s.gear) : s.selector;
         return GEAR_TO_BYTE[g] !== undefined ? hex(GEAR_TO_BYTE[g]) : undefined;

@@ -3,7 +3,7 @@ import { storage } from '../utils/storage';
 import { BleStatus, getBleManager } from '../services/bleManager';
 import { MockObdService } from '../services/mockObdService';
 import { ObdPoller, ObdSnapshot } from '../services/obdPoller';
-import { TripComputer } from '../services/obdParser';
+import { RangeConsumption, TripComputer } from '../services/obdParser';
 import { ObdTransport } from '../services/transport';
 import { useMaintenanceStore } from '../store/maintenanceStore';
 import { useTripStore } from '../store/tripStore';
@@ -30,6 +30,38 @@ function toSaved(s: ObdSnapshot): ObdSnapshot {
   };
 }
 
+/**
+ * Дописывает новый снимок к сохранённому: после выключения зажигания адаптер ещё на связи,
+ * блоки молчат, и опрос выбрасывает значения. Пропавшее (топливо, температуры, шины, пробег)
+ * остаётся последним известным, а не стирается.
+ */
+export function mergeSaved(prev: ObdSnapshot | undefined, next: ObdSnapshot): ObdSnapshot {
+  if (!prev) return next;
+  const keep = <T>(n: T | undefined, p: T | undefined) => (n !== undefined ? n : p);
+  const wheel = (k: keyof ObdSnapshot['tpms']) => {
+    const n = next.tpms[k];
+    const p = prev.tpms[k];
+    return n.pressureBar !== undefined || n.tempC !== undefined ? n : p;
+  };
+  const fuelKnown = next.fuel.levelPct !== undefined;
+  return {
+    ...next,
+    values: { ...prev.values, ...next.values },
+    voltage: keep(next.voltage, prev.voltage),
+    awd: { ...next.awd, oilTempC: keep(next.awd.oilTempC, prev.awd.oilTempC), pid: keep(next.awd.pid, prev.awd.pid) },
+    fuel: {
+      ...next.fuel,
+      levelPct: fuelKnown ? next.fuel.levelPct : prev.fuel.levelPct,
+      levelL: fuelKnown ? next.fuel.levelL : prev.fuel.levelL,
+      rangeKm: fuelKnown ? next.fuel.rangeKm : prev.fuel.rangeKm,
+      rangeAvgL100: keep(next.fuel.rangeAvgL100, prev.fuel.rangeAvgL100),
+    },
+    tpms: { FL: wheel('FL'), FR: wheel('FR'), RL: wheel('RL'), RR: wheel('RR') },
+    odometerKm: keep(next.odometerKm, prev.odometerKm),
+    odometerAt: keep(next.odometerAt, prev.odometerAt),
+  };
+}
+
 function loadSaved(raw: string | null): ObdSnapshot | undefined {
   try {
     const s = raw ? (JSON.parse(raw) as ObdSnapshot) : undefined;
@@ -44,7 +76,9 @@ export type LinkStatus = BleStatus | 'initializing' | 'demo';
 
 /** Один бортовой компьютер на приложение: переживает переключение Demo/BLE. */
 const trip = new TripComputer();
-const tripLoaded = trip.load();
+/** Средний расход в движении для запаса хода — тоже один на приложение, хранится между подключениями. */
+const rangeAvg = new RangeConsumption();
+const tripLoaded = Promise.all([trip.load(), rangeAvg.load()]);
 
 /** Последний снимок для журнала пришёл из симулятора — демо-поездки не прибавляются к пробегу. */
 let lastSampleFromDemo = false;
@@ -75,6 +109,8 @@ export function useObd() {
   const [saved, setSaved] = useState<ObdSnapshot | undefined>();
   /** Последний реальный снимок, ещё не записанный в хранилище. */
   const pendingRef = useRef<ObdSnapshot | undefined>(undefined);
+  /** Сохранённый снимок — основа для дописывания (setSaved асинхронный). */
+  const savedRef = useRef<ObdSnapshot | undefined>(undefined);
   const lastSaveRef = useRef(0);
   const pollerRef = useRef<ObdPoller | undefined>(undefined);
   /** Канал, по которому идёт текущий опрос (симулятор или BLE) — для диагностики. */
@@ -91,7 +127,8 @@ export function useObd() {
     if (!s) return;
     pendingRef.current = undefined;
     lastSaveRef.current = Date.now();
-    const v = toSaved(s);
+    const v = mergeSaved(savedRef.current, toSaved(s));
+    savedRef.current = v;
     setSaved(v);
     void storage.setItem(LAST_KEY, JSON.stringify(v)).catch(() => undefined);
   }, []);
@@ -109,7 +146,7 @@ export function useObd() {
       // Ссылку выставляем до await, чтобы параллельный вызов увидел, что опрос уже запускается.
       const demo = transport instanceof MockObdService;
       // Демо считает расход на своём счётчике в памяти — общий средний и запас хода не портятся.
-      const p = new ObdPoller(transport, demo ? new TripComputer(false) : trip, { persistAwd: !demo });
+      const p = new ObdPoller(transport, demo ? new TripComputer(false) : trip, { persistAwd: !demo, range: demo ? new RangeConsumption(false) : rangeAvg });
       pollerRef.current = p;
       transportRef.current = transport;
       await tripLoaded;
@@ -136,7 +173,10 @@ export function useObd() {
   // Загрузка режима и последних данных при старте
   useEffect(() => {
     (async () => {
-      setSaved(loadSaved(await storage.getItem(LAST_KEY).catch(() => null)));
+      const restored = loadSaved(await storage.getItem(LAST_KEY).catch(() => null));
+      // Запись могла уже начаться (быстрое подключение) — дописываем к ней, а не затираем.
+      savedRef.current = savedRef.current ? mergeSaved(restored, savedRef.current) : restored;
+      setSaved(savedRef.current);
       const saved = await storage.getItem(DEMO_KEY);
       const lastDev = await getBleManager().getLastDeviceId().catch(() => null);
       // Первый запуск без сохранённого адаптера — сразу демо.

@@ -11,6 +11,23 @@
 
 /** Объём топливного бака Mazda 3 AWD (BP, рынок США), л. */
 export const FUEL_TANK_LITERS = 48;
+/** Неснижаемый остаток при загорании лампы топлива, л: ноль запаса хода совпадает со штатной приборкой. */
+export const FUEL_RESERVE_L = 3.5;
+/**
+ * Расход для запаса хода: скользящее среднее только в движении (холостой ход не учитывается).
+ * Обновляется на скорости выше minSpeedKmh и после minSessionKm пройденного за подключение.
+ */
+export const RANGE_CONSUMPTION = {
+  defaultL100: 9.2,
+  minL100: 5.5,
+  maxL100: 18,
+  minSpeedKmh: 10,
+  minSessionKm: 1,
+  /** Длина отрезка, после которого среднее обновляется, км. */
+  segmentKm: 1,
+  /** Вес нового отрезка: ~20 км памяти. */
+  alpha: 0.05,
+};
 /** Стехиометрическое соотношение воздух/топливо для бензина. */
 export const AIR_FUEL_RATIO = 14.7;
 /** Плотность бензина, г/л. */
@@ -94,6 +111,8 @@ export const GEAR_BYTE_MAP: Record<number, string> = {
   0x06: '6',
   0x0a: 'R',
   0x0b: 'N',
+  // Mazda 3 BP 2.5 AWD (2019): в Park блок отдаёт 0x46 (дамп 15.12.2026).
+  0x46: 'P',
 };
 
 export type TccState = 'LOCKED' | 'SLIP' | 'OPEN';
@@ -113,6 +132,7 @@ export type PidKey =
   | 'iat'
   | 'fuelLevel'
   | 'maf'
+  | 'fuelRate'
   | 'oilTemp'
   | 'atfTemp'
   | 'gearRaw'
@@ -158,13 +178,14 @@ const AB = (d: number[]) => d[0] * 256 + d[1];
 export const toInt16 = (raw: number) => (raw > 32767 ? raw - 65536 : raw);
 
 /**
- * Температура масла АКПП: 2 байта, знаковое Int16, (signed / 10) − 40 °C.
- * 0xFFFF и 0x7FFF — служебные заглушки блока («нет значения»).
+ * Температура масла АКПП: 2 байта, знаковое Int16, signed / 10 °C (без смещения −40).
+ * Дамп Mazda 3 BP: FF E2 → −30 / 10 = −3.0 °C при −7 °C на улице.
+ * 0x7FFF — служебная заглушка блока («нет значения»).
  */
 export function decodeAtfTemp(d: number[]): number {
   const raw = AB(d);
-  if (raw === 0xffff || raw === 0x7fff) return NaN;
-  return toInt16(raw) / 10 - 40;
+  if (raw === 0x7fff) return NaN;
+  return toInt16(raw) / 10;
 }
 
 export const isValidAtfTemp = (v: number | null | undefined): v is number =>
@@ -179,6 +200,8 @@ export const PIDS: PidDef[] = [
   { key: 'speed', label: 'Скорость', ecu: 'BROADCAST', command: '010D', bytes: 1, unit: 'km/h', rate: 'fast', decode: A },
   { key: 'rpm', label: 'Обороты', ecu: 'BROADCAST', command: '010C', bytes: 2, unit: 'rpm', rate: 'fast', decode: (d) => AB(d) / 4 },
   { key: 'maf', label: 'MAF', ecu: 'BROADCAST', command: '0110', bytes: 2, unit: 'g/s', rate: 'fast', decode: (d) => AB(d) / 100 },
+  // Engine Fuel Rate (SAE J1979): A,B — двигатель, C,D — автомобиль; 0.02 г/с на единицу. ЭБУ BP отдаёт 019D вместо 015E.
+  { key: 'fuelRate', label: 'Расход топлива', ecu: 'BROADCAST', command: '019D', bytes: 2, unit: 'g/s', rate: 'fast', decode: (d) => AB(d) * 0.02, valid: (v) => v >= 0 && v <= 40 },
   { key: 'coolant', label: 'ОЖ', ecu: 'BROADCAST', command: '0105', bytes: 1, unit: '°C', rate: 'medium', decode: (d) => A(d) - 40 },
   { key: 'iat', label: 'Впуск', ecu: 'BROADCAST', command: '010F', bytes: 1, unit: '°C', rate: 'medium', decode: (d) => A(d) - 40 },
   { key: 'fuelLevel', label: 'Топливо', ecu: 'BROADCAST', command: '012F', bytes: 1, unit: '%', rate: 'slow', decode: (d) => (A(d) * 100) / 255 },
@@ -187,7 +210,8 @@ export const PIDS: PidDef[] = [
   { key: 'oilTemp', label: 'Масло ДВС', ecu: 'PCM', command: '221310', bytes: 1, unit: '°C', rate: 'medium', decode: (d) => A(d) - 40 },
   { key: 'atfTemp', label: 'Масло АКПП', ecu: 'TCM', fallbackEcu: 'PCM', command: '221E1C', bytes: 2, unit: '°C', rate: 'medium', decode: decodeAtfTemp, valid: isValidAtfTemp },
   { key: 'gearRaw', label: 'Передача', ecu: 'TCM', fallbackEcu: 'PCM', command: '221E12', bytes: 1, unit: '', rate: 'fast', decode: A },
-  { key: 'tccRaw', label: 'TCC', ecu: 'TCM', fallbackEcu: 'PCM', command: '221E1F', bytes: 1, unit: '', rate: 'fast', decode: A },
+  // TCC отдаёт блок двигателя (7E0 → 62 1E 1F …), АКПП отвечает отказом.
+  { key: 'tccRaw', label: 'TCC', ecu: 'PCM', command: '221E1F', bytes: 1, unit: '', rate: 'fast', decode: A },
 
   // ── i-Activ AWD (распределение тяги — PID подбирается автоматически, см. AWD_PROBE_PIDS) ──
   { key: 'awdOilTemp', label: 'Масло муфты', ecu: 'AWD', command: '221E32', bytes: 1, unit: '°C', rate: 'medium', decode: (d) => A(d) - 40 },
