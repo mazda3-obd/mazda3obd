@@ -82,10 +82,10 @@ export default function DashboardScreen() {
         <TripsScreen snapshot={s} active={tab === 'trips'} onResetTrip={() => void obd.resetTrip()} onResetAll={() => void obd.resetAll()} />
       </View>
       <View style={page('service')}>
-        <MaintenanceScreen />
+        <MaintenanceScreen active={tab === 'service'} />
       </View>
       <View style={page('diag')}>
-        <DiagnosticsScreen runExclusive={obd.runExclusive} linkReady={linkReady} voltage={s.voltage} />
+        <DiagnosticsScreen active={tab === 'diag'} runExclusive={obd.runExclusive} linkReady={linkReady} voltage={s.voltage} />
       </View>
 
       <TabBar tabs={TABS} active={tab} onChange={setTab} />

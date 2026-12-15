@@ -1,4 +1,6 @@
 import React, { useState } from 'react';
+import { XrayCar } from '../components/XrayCar';
+import { images } from '../assets/images';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Button } from '../components/ui/Button';
 import { Icon } from '../components/ui/Icon';
@@ -463,7 +465,7 @@ function BackupCard() {
 
 // ───────────── Экран ─────────────
 
-export function MaintenanceScreen() {
+export function MaintenanceScreen({ active = true }: { active?: boolean }) {
   const items = useMaintenanceStore((s) => s.items);
   const odo = useMaintenanceStore((s) => s.currentOdometerKm);
   const restorePreset = useMaintenanceStore((s) => s.restorePreset);
@@ -481,6 +483,7 @@ export function MaintenanceScreen() {
     <>
       <Screen>
         <TopBar title="Уход" right={<Capsule label="Расходник" icon="plus" onPress={() => setEditTarget({ mode: 'add' })} a11y="Добавить расходник" />} />
+        <XrayCar active={active} under={images.carXray} glow={{ color: '#3A3A44', opacity: 0.5 }} a11y="Mazda 3 в разрезе: двигатель, подвеска и узлы" />
         <OdometerHero onEdit={() => setOdoOpen(true)} />
         <Tiles>
           <Tile label="Расходников" value={String(items.length)} />

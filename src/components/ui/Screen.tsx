@@ -268,7 +268,8 @@ function uriOf(src: ImageSourcePropType): string | undefined {
 
 /**
  * Картинка с растворёнными краями (маска SVG):
- * radial — эллипс 52 % × 50 %, плотный до 72 %; vertical — верх 0→18 % и низ 72→100 %.
+ * radial — эллипс 52 % × 50 %, плотный до 72 %; vertical — верх 0→stops[0] и низ stops[1]→100 %
+ * (по умолчанию 18 % / 72 %).
  */
 export function FadedImage({
   source,
@@ -277,11 +278,13 @@ export function FadedImage({
   mask,
   style,
   a11y,
+  stops = [0.18, 0.72],
 }: {
   source: ImageSourcePropType;
   width: number;
   height: number;
   mask: 'radial' | 'vertical';
+  stops?: [number, number];
   style?: ViewStyle;
   a11y?: string;
 }) {
@@ -299,8 +302,8 @@ export function FadedImage({
           ) : (
             <LinearGradient id={`${id}g`} x1="0" y1="0" x2="0" y2="1">
               <Stop offset="0" stopColor="#fff" stopOpacity={0} />
-              <Stop offset="0.18" stopColor="#fff" stopOpacity={1} />
-              <Stop offset="0.72" stopColor="#fff" stopOpacity={1} />
+              <Stop offset={stops[0]} stopColor="#fff" stopOpacity={1} />
+              <Stop offset={stops[1]} stopColor="#fff" stopOpacity={1} />
               <Stop offset="1" stopColor="#fff" stopOpacity={0} />
             </LinearGradient>
           )}

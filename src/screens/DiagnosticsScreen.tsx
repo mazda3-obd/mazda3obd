@@ -1,4 +1,6 @@
 import React, { useState } from 'react';
+import { XrayCar } from '../components/XrayCar';
+import { images } from '../assets/images';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SensorLogCard } from '../components/SensorLogCard';
 import { Button } from '../components/ui/Button';
@@ -14,6 +16,8 @@ import { openUrl } from '../utils/shareFile';
 type RunExclusive = <T>(fn: (t: ObdTransport, demo: boolean) => Promise<T>) => Promise<T>;
 
 interface Props {
+  /** Вкладка открыта — анимация кузова при каждом открытии. */
+  active?: boolean;
   runExclusive: RunExclusive;
   /** Есть канал к ЭБУ (реальный адаптер или Демо). */
   linkReady: boolean;
@@ -263,7 +267,7 @@ function Readiness({ r }: { r?: DtcScanResult }) {
 
 // ───────────── Экран ─────────────
 
-export function DiagnosticsScreen({ runExclusive, linkReady, voltage }: Props) {
+export function DiagnosticsScreen({ runExclusive, linkReady, voltage, active = true }: Props) {
   const [result, setResult] = useState<DtcScanResult>();
   const [busy, setBusy] = useState<'scan' | 'clear' | undefined>();
   const [error, setError] = useState<string>();
@@ -314,6 +318,7 @@ export function DiagnosticsScreen({ runExclusive, linkReady, voltage }: Props) {
   return (
     <Screen>
       <TopBar title="Диагностика" right={<Capsule label="OBD-II" textStyle={{ color: colors.textSecondary }} />} />
+      <XrayCar active={active} under={images.carWiring} glow={{ color: '#F5C446', opacity: 0.1 }} a11y="Mazda 3 в разрезе с подсвеченной проводкой и блоками" />
       <ScanHero r={result} voltage={voltage} scanning={busy === 'scan'} progress={progress} onScan={() => void scan()} linkReady={linkReady && !busy} />
       {!linkReady ? (
         <View style={styles.hint}>

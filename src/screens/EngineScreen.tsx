@@ -3,7 +3,7 @@ import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import Reanimated from 'react-native-reanimated';
 import { images } from '../assets/images';
 import { DashHeader, LinkProps } from '../components/DashHeader';
-import { useDriveIn, useShift } from '../components/ui/DriveIn';
+import { useDriveIn, useFadeOut, useReveal, useShift } from '../components/ui/DriveIn';
 import { Bar, BigNumber, FadedImage, Glow, Screen, SubLine, Tile, Tiles, useNavInsets } from '../components/ui/Screen';
 import { LIMITS } from '../config/mazdaPids';
 import { ObdSnapshot } from '../services/obdPoller';
@@ -25,24 +25,30 @@ export function EngineScreen({ snapshot, active = true, ...link }: LinkProps & {
   const v = snapshot.values;
   const oil = v.oilTemp;
   const max = UI_LIMITS.tempScaleMaxC;
-  // Фото во всю ширину (макет 390×333), на 10 pt ниже верха шапки — капсулы лежат поверх.
-  const imgW = Math.min(width, 390 * 1.15);
-  const imgH = imgW * (768 / 900);
-  const k = imgW / 390;
+  // Машина сверху 390×356 (макет), сразу под верхом шапки — капсулы лежат поверх.
+  const k = Math.min(1.15, width / 390);
+  const imgW = 390 * k;
+  const imgH = 356 * k;
   const overheat = oil !== undefined && oil > LIMITS.engineOil.hotAbove;
-  // Машина снята капотом вниз — подъезжает сверху.
+  // Подъезжает сверху капотом вниз с закрытым капотом; после остановки капот растворяется.
   const { p } = useDriveIn(active);
   const drive = useShift(p, 'y', -420 * k);
+  const hood = useFadeOut(useReveal(active, 1900, 1400));
   return (
     <Screen dash>
-      <View style={{ position: 'absolute', left: 0, right: 0, top: 0, height: nav.top + 10 + imgH, zIndex: -1 }} pointerEvents="none">
+      <View style={{ position: 'absolute', left: 0, right: 0, top: 0, height: nav.top + 2 + imgH, zIndex: -1 }} pointerEvents="none">
         <Glow left={-85 * k} top={nav.top + 6 * k} width={560 * k} height={360 * k} color="#3A3A44" opacity={0.55} />
-        <Reanimated.View style={[StyleSheet.absoluteFill, drive]}>
-          <FadedImage source={images.engineBay} width={imgW} height={imgH} mask="vertical" style={{ left: (width - imgW) / 2 + 4 * k, top: nav.top + 10 }} a11y="Моторный отсек Mazda 3, вид сверху" />
+        {/* Пара совмещена пиксель в пиксель: обе картинки в одном контейнере, одного размера. */}
+        <Reanimated.View style={[{ position: 'absolute', left: (width - imgW) / 2, top: nav.top + 2, width: imgW, height: imgH }, drive]}>
+          <FadedImage source={images.engineOpen} width={imgW} height={imgH} mask="vertical" stops={[0.16, 0.88]} a11y="Моторный отсек Mazda 3, вид сверху" />
+          <Reanimated.View style={[StyleSheet.absoluteFill, hood]}>
+            <FadedImage source={images.engineClosed} width={imgW} height={imgH} mask="vertical" stops={[0.16, 0.88]} />
+          </Reanimated.View>
         </Reanimated.View>
       </View>
       <DashHeader {...link} />
-      <View style={{ height: Math.max(180, imgH - 71) }} />
+      {/* Отступ до «102 °C» под новое фото: 262 pt от низа шапки в макете (минус два зазора по 12). */}
+      <View style={{ height: imgH - 118 }} />
       <BigNumber value={fmt(oil)} unit="°C" color={overheat ? colors.accentText : undefined} style={{ marginTop: 0 }} a11y={`Масло двигателя ${fmt(oil)} градусов, ${oilStatus(oil)}`} />
       <SubLine left={`Масло двигателя · ${oilStatus(oil)}`} right={`до ${LIMITS.engineOil.normalMax}°`} />
       <Bar

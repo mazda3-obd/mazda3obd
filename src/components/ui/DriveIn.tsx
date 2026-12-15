@@ -46,6 +46,37 @@ export function useDriveIn(active: boolean) {
   return { p, after };
 }
 
+/** CSS ease-in-out. Константа: новая функция на каждом рендере перезапускала бы анимацию. */
+const EASE_IN_OUT = Easing.bezier(0.42, 0, 0.58, 1);
+
+/**
+ * Переход по таймлайну при каждом открытии вкладки: v 0 → 1 после delay за duration.
+ * С «Уменьшением движения» сразу 1; при уходе с вкладки — обратно на 0.
+ */
+export function useReveal(active: boolean, delayMs: number, durationMs: number, ease = EASE_IN_OUT) {
+  const reduce = useReducedMotion();
+  const v = useSharedValue(reduce ? 1 : 0);
+  useEffect(() => {
+    cancelAnimation(v);
+    if (!active) {
+      v.value = reduce ? 1 : 0;
+      return;
+    }
+    if (reduce) {
+      v.value = 1;
+      return;
+    }
+    v.value = 0;
+    v.value = withDelay(delayMs, withTiming(1, { duration: durationMs, easing: ease }));
+  }, [active, reduce, delayMs, durationMs, ease, v]);
+  return v;
+}
+
+/** Слой, который растворяется по мере v (opacity = 1 − v). */
+export function useFadeOut(v: SharedValue<number>) {
+  return useAnimatedStyle(() => ({ opacity: 1 - v.value }));
+}
+
 /** Сдвиг по X / Y от прогресса (from — стартовое смещение в pt). */
 export function useShift(p: SharedValue<number>, axis: 'x' | 'y', from: number) {
   return useAnimatedStyle(() => ({ transform: axis === 'x' ? [{ translateX: from * p.value }] : [{ translateY: from * p.value }] }));
