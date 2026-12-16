@@ -140,6 +140,7 @@ function readExpense(v: unknown, i: number): Expense | null {
     odometerKm: optNum(v.odometerKm),
     odometerSource: v.odometerSource === 'obd' ? 'obd' : 'manual',
     amount: v.amount,
+    title: optStr(v.title),
     note: optStr(v.note),
     receiptPhotoUri: optStr(v.receiptPhotoUri),
     liters: optNum(v.liters),

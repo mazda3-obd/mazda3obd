@@ -137,6 +137,7 @@ export function ExpenseSheet({ target, onClose }: { target: ExpenseTarget; onClo
   const [kmMode, setKmMode] = useState<'obd' | 'manual'>('manual');
   const [kmText, setKmText] = useState('');
   const [date, setDate] = useState(todayIso());
+  const [otherTitle, setOtherTitle] = useState('');
   const [note, setNote] = useState('');
   const [parts, setParts] = useState<ExpensePart[]>([]);
   const [checked, setChecked] = useState<string[]>([]);
@@ -157,6 +158,7 @@ export function ExpenseSheet({ target, onClose }: { target: ExpenseTarget; onClo
     setObdHint(undefined);
     setEditor(null);
     setRemember([]);
+    setOtherTitle(e?.title ?? '');
     setNote(e?.note ?? '');
     setDate(e?.date ?? todayIso());
     if (e) {
@@ -266,6 +268,7 @@ export function ExpenseSheet({ target, onClose }: { target: ExpenseTarget; onClo
       odometerKm: kmVal !== undefined ? Math.round(kmVal * 10) / 10 : undefined,
       odometerSource: kmMode,
       amount: round2(amount),
+      title: category === 'other' ? otherTitle.trim() || undefined : undefined,
       note: note.trim() || undefined,
       receiptPhotoUri: editing?.receiptPhotoUri,
     };
@@ -358,6 +361,9 @@ export function ExpenseSheet({ target, onClose }: { target: ExpenseTarget; onClo
       ) : (
         <AmountHero caption="Сумма" value={amountShown} onChange={setAmountText} />
       )}
+
+      {/* Другое: что купили или за что заплатили */}
+      {category === 'other' ? <Field label="Название" value={otherTitle} onChange={setOtherTitle} placeholder="Товар или услуга" /> : null}
 
       {/* Топливо */}
       {category === 'fuel' ? (

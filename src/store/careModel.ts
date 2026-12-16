@@ -48,6 +48,8 @@ export interface Expense {
   odometerKm?: number;
   odometerSource: 'obd' | 'manual';
   amount: number;
+  /** Название товара или услуги — для «Другого». */
+  title?: string;
   note?: string;
   /** 'idb:<id>' — фото в IndexedDB браузера. */
   receiptPhotoUri?: string;
@@ -429,7 +431,7 @@ export function expenseTitle(e: Expense, items: MaintenanceItem[]): string {
     case 'insurance':
       return e.policy ? policyTitle(e.policy.type) : 'Страховка';
     default:
-      return CATEGORY[e.category].name;
+      return e.title || CATEGORY[e.category].name;
   }
 }
 
