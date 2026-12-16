@@ -19,6 +19,39 @@
     <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
     <link rel="icon" type="image/png" href="./favicon.png" />
 
+    <script>
+      // Перенос со старого адреса (trepuhalov.github.io/mazda3obd): страница-редирект там кладёт
+      // данные браузера в #import=… — фрагмент не уходит на сервер. Выполняется до загрузки
+      // приложения, поэтому хранилища сразу читают перенесённое. Адрес сразу очищается.
+      (function () {
+        var h = location.hash;
+        if (h.indexOf('#import=') !== 0) return;
+        history.replaceState(null, '', location.pathname + location.search);
+        try {
+          var b = h.slice(8).replace(/-/g, '+').replace(/_/g, '/');
+          var bin = atob(b);
+          var bytes = new Uint8Array(bin.length);
+          for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+          var p = JSON.parse(new TextDecoder().decode(bytes));
+          if (!p || p.v !== 1 || typeof p.stamp !== 'string' || !p.data) return;
+          if (localStorage.getItem('mazda3obd.importedStamp') === p.stamp) return;
+          var keys = Object.keys(p.data).filter(function (k) {
+            return k.indexOf('mazda3obd.') === 0 && typeof p.data[k] === 'string';
+          });
+          if (!keys.length) return localStorage.setItem('mazda3obd.importedStamp', p.stamp);
+          var clash = keys.some(function (k) {
+            return /\.(maintenance|trips?)\.v1$/.test(k) && localStorage.getItem(k) !== null;
+          });
+          var ask = clash
+            ? 'Перенести данные со старого адреса trepuhalov.github.io?\n\nНа этом адресе уже есть данные — они будут заменены старыми.'
+            : 'Перенести данные со старого адреса trepuhalov.github.io (пробег, ТО, расходы, поездки)?';
+          if (!confirm(ask)) return localStorage.setItem('mazda3obd.importedStamp', p.stamp);
+          keys.forEach(function (k) { localStorage.setItem(k, p.data[k]); });
+          localStorage.setItem('mazda3obd.importedStamp', p.stamp);
+        } catch (e) {}
+      })();
+    </script>
+
     <!-- Шрифт интерфейса Manrope; без сети — системный -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
