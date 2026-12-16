@@ -11,6 +11,8 @@ import {
   ExpensePart,
   InsurancePolicy,
   MaintenanceItem,
+  linkPolicyExpenses,
+  mergeEngineService,
   migrateV1Items,
   OdometerSource,
   parseIsoDate,
@@ -21,7 +23,7 @@ import { isValidAtfTemp } from '../config/mazdaPids';
 import { TRIP_RULES, TripRecord, useTripStore } from '../store/tripStore';
 
 export const BACKUP_APP = 'mazda3obd';
-export const BACKUP_VERSION = 2;
+export const BACKUP_VERSION = 3;
 
 export interface BackupData {
   app: typeof BACKUP_APP;
@@ -125,6 +127,7 @@ function readPolicy(v: unknown, i: number): InsurancePolicy | null {
     endDate: v.endDate,
     price: optNum(v.price),
     remindDays: Array.isArray(v.remindDays) ? v.remindDays.filter((d): d is number => isNum(d) && d >= 0) : [30, 7, 1],
+    expenseId: optStr(v.expenseId),
   };
 }
 
@@ -200,6 +203,14 @@ export function parseBackup(text: string): { ok: true; data: BackupData } | { ok
     items = Array.isArray(m.items) ? m.items.map(readItem).filter((x): x is MaintenanceItem => x !== null) : [];
     expenses = Array.isArray(raw.expenses) ? raw.expenses.map(readExpense).filter((x): x is Expense => x !== null) : [];
     policies = Array.isArray(raw.policies) ? raw.policies.map(readPolicy).filter((x): x is InsurancePolicy => x !== null) : [];
+  }
+  if (raw.version < 3) {
+    // Как при обновлении хранилища: масло и фильтры одним расходником, цена полиса — запись в расходах.
+    const merged = mergeEngineService(items, expenses);
+    const linked = linkPolicyExpenses(policies, merged.expenses);
+    items = merged.items;
+    expenses = linked.expenses;
+    policies = linked.policies;
   }
   const history = Array.isArray(t.history) ? t.history.map(readTrip).filter((x): x is TripRecord => x !== null) : [];
   const odo = numOrNull(m.currentOdometerKm);

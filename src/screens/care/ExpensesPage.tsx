@@ -159,7 +159,7 @@ export function ExpensesPage({ onOpenExpense }: { onOpenExpense: (e: Expense) =>
                         ) : null}
                       </View>
                       <View style={{ alignItems: 'flex-end', gap: 2 }}>
-                        <Text style={[styles.amount, num, e.migrated && !e.amount && { color: colors.textDim }]}>{e.migrated && !e.amount ? '—' : `${fmtMoney(e.amount)} ₴`}</Text>
+                        <Text style={[styles.amount, num, !e.amount && e.category !== 'fuel' && { color: colors.textDim }]}>{!e.amount && e.category !== 'fuel' ? '—' : `${fmtMoney(e.amount)} ₴`}</Text>
                         {e.odometerKm !== undefined ? <Text style={[styles.km, num]}>{fmtInt(e.odometerKm)} км</Text> : null}
                       </View>
                     </Pressable>

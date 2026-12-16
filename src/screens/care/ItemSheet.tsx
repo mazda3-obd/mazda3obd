@@ -7,7 +7,7 @@ import { Pressable, StyleSheet, Text, View, ViewStyle } from 'react-native';
 import { ItemDraft, MaintenanceItem, Part, todayIso, useMaintenanceStore } from '../../store/maintenanceStore';
 import { colors } from '../../theme';
 import { confirmAction } from '../../utils/confirm';
-import { BottomSheet, CareIcon, careStyles, DateField, Field, FormError, numText, parseNum, PrimaryButton } from './CareUi';
+import { BottomSheet, CareIcon, careStyles, DateField, Field, FormError, numText, parseNum, PrimaryButton, QtyField } from './CareUi';
 
 export type ItemTarget = { mode: 'edit'; item: MaintenanceItem } | { mode: 'add' } | null;
 
@@ -141,11 +141,11 @@ export function ItemSheet({ target, onClose }: { target: ItemTarget; onClose: ()
               ) : (
                 <Field small label="Бренд" value={p.brand} onChange={(v) => setP(i, { brand: v })} />
               )}
-              <Field small label={oil ? 'Объём' : 'Кол-во'} value={p.qty} onChange={(v) => setP(i, { qty: v })} unit={p.unit} numeric />
+              <QtyField value={p.qty} unit={p.unit} onChange={(v) => setP(i, { qty: v })} onUnit={(u) => setP(i, { unit: u })} />
             </View>
             <View style={styles.row}>
               <Field small label="Артикул" value={p.partNumber} onChange={(v) => setP(i, { partNumber: v })} placeholder="необязательно" />
-              <Field small label="Цена" value={p.price} onChange={(v) => setP(i, { price: v })} unit="₴" numeric placeholder="0" />
+              <Field small label="Цена за всё" value={p.price} onChange={(v) => setP(i, { price: v })} unit="₴" numeric placeholder="0" />
             </View>
           </View>
         );

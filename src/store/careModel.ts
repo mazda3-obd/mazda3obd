@@ -36,6 +36,8 @@ export interface InsurancePolicy {
   price?: number;
   /** За сколько дней до окончания напомнить. */
   remindDays: number[];
+  /** Запись «Страховка» с ценой этого срока: цена полиса всегда учтена в расходах. */
+  expenseId?: string;
 }
 
 export interface Expense {
@@ -157,24 +159,21 @@ export const monthKey = (iso: string) => iso.slice(0, 7);
 
 // ───────────── Расходники по умолчанию (раздел 3) ─────────────
 
+export const ENGINE_SERVICE_NAME = 'Масло, масляный и воздушный фильтры';
+
 export const DEFAULT_ITEMS: MaintenanceItem[] = [
   {
+    // Масло, масляный и воздушный фильтры меняются вместе — один расходник.
     id: 'engine-oil',
-    name: 'Масло двигателя + фильтр',
-    shortName: 'Масло + фильтр',
+    name: ENGINE_SERVICE_NAME,
+    shortName: 'Масло + фильтры',
     intervalKm: 7_500,
     intervalMonths: 12,
     products: [
       { kind: 'Масло', name: 'Mazda Original Oil Supra-X', spec: '0W-20', qty: 4.8, unit: 'л' },
       { kind: 'Фильтр', name: 'Масляный фильтр', brand: 'Mazda, оригинал', qty: 1, unit: 'шт' },
+      { kind: 'Фильтр', name: 'Воздушный фильтр Skyactiv-G 2.5', qty: 1, unit: 'шт' },
     ],
-  },
-  {
-    id: 'air-filter',
-    name: 'Воздушный фильтр',
-    intervalKm: 15_000,
-    intervalMonths: 24,
-    products: [{ kind: 'Фильтр', name: 'Воздушный фильтр Skyactiv-G 2.5', qty: 1, unit: 'шт' }],
   },
   {
     id: 'cabin-filter',
@@ -204,6 +203,22 @@ export const DEFAULT_ITEMS: MaintenanceItem[] = [
     intervalKm: 60_000,
     products: [{ kind: 'Свечи', name: 'Иридиевые свечи', qty: 4, unit: 'шт' }],
   },
+];
+
+/** Пресеты, какими они были до обновления 5 (масло и воздушный фильтр отдельно) — для переноса данных v1. */
+const V1_PRESETS: MaintenanceItem[] = [
+  {
+    id: 'engine-oil',
+    name: 'Масло двигателя + фильтр',
+    shortName: 'Масло + фильтр',
+    intervalKm: 7_500,
+    intervalMonths: 12,
+    products: [
+      { kind: 'Масло', name: 'Mazda Original Oil Supra-X', spec: '0W-20', qty: 4.8, unit: 'л' },
+      { kind: 'Фильтр', name: 'Масляный фильтр', brand: 'Mazda, оригинал', qty: 1, unit: 'шт' },
+    ],
+  },
+  { id: 'air-filter', name: 'Воздушный фильтр', intervalKm: 15_000, intervalMonths: 24, products: [{ kind: 'Фильтр', name: 'Воздушный фильтр Skyactiv-G 2.5', qty: 1, unit: 'шт' }] },
 ];
 
 /** Описания расходников по умолчанию в старой вкладке — для них берётся разложенный по полям список. */
@@ -502,7 +517,7 @@ export function migrateV1Item(v: V1Item, i: number): { item: MaintenanceItem; ex
   if (typeof v.title !== 'string' || !v.title.trim() || !isNum(v.intervalKm) || v.intervalKm <= 0) return null;
   const id = typeof v.id === 'string' && v.id ? v.id : `item${i}`;
   const spec = typeof v.specification === 'string' ? v.specification.trim() : '';
-  const preset = DEFAULT_ITEMS.find((d) => d.id === id);
+  const preset = V1_PRESETS.find((d) => d.id === id) ?? DEFAULT_ITEMS.find((d) => d.id === id);
   const products: Part[] = preset && spec === V1_PRESET_SPEC[id] ? preset.products.map((p) => ({ ...p })) : spec ? [{ name: spec }] : [];
   const history: LegacyServiceRecord[] = Array.isArray(v.history)
     ? v.history
@@ -561,4 +576,122 @@ export function migrateV1Items(items: unknown): { items: MaintenanceItem[]; expe
     out.expenses.push(...r.expenses);
   });
   return out;
+}
+
+// ───────────── Масло + фильтры одним расходником (обновление 5) ─────────────
+
+/**
+ * Масло двигателя с масляным фильтром и воздушный фильтр меняются вместе — один расходник «engine-oil».
+ * Запчасти воздушного фильтра переходят к нему, записи расходов ссылаются на него же.
+ * Интервал и последняя замена — масла (если у масла их нет — фильтра).
+ */
+export function mergeEngineService(items: MaintenanceItem[], expenses: Expense[]): { items: MaintenanceItem[]; expenses: Expense[] } {
+  const oil = items.find((i) => i.id === 'engine-oil');
+  const air = items.find((i) => i.id === 'air-filter');
+  if (!oil || !air) return { items, expenses };
+  const names = new Set(oil.products.map((p) => p.name.toLowerCase()));
+  const merged: MaintenanceItem = {
+    ...oil,
+    name: oil.name === 'Масло двигателя + фильтр' ? ENGINE_SERVICE_NAME : oil.name,
+    shortName: oil.name === 'Масло двигателя + фильтр' ? 'Масло + фильтры' : oil.shortName,
+    products: [...oil.products, ...air.products.filter((p) => !names.has(p.name.toLowerCase())).map((p) => ({ ...p, kind: p.kind ?? 'Фильтр' }))],
+    intervalKm: oil.intervalKm ?? air.intervalKm,
+    intervalMonths: oil.intervalMonths ?? air.intervalMonths,
+    lastDoneKm: oil.lastDoneKm ?? air.lastDoneKm,
+    lastDoneDate: oil.lastDoneDate ?? air.lastDoneDate,
+    lastCost: oil.lastCost ?? air.lastCost,
+    note: [oil.note, air.note].filter(Boolean).join(' · ') || undefined,
+    legacyHistory: oil.legacyHistory || air.legacyHistory ? [...(oil.legacyHistory ?? []), ...(air.legacyHistory ?? [])] : undefined,
+  };
+  return {
+    items: items.filter((i) => i.id !== 'air-filter').map((i) => (i.id === 'engine-oil' ? merged : i)),
+    expenses: expenses.map((e) =>
+      e.replacedItemIds?.includes('air-filter') || e.parts?.some((p) => p.fromItemId === 'air-filter')
+        ? {
+            ...e,
+            replacedItemIds: e.replacedItemIds ? [...new Set(e.replacedItemIds.map((id) => (id === 'air-filter' ? 'engine-oil' : id)))] : undefined,
+            parts: e.parts?.map((p) => (p.fromItemId === 'air-filter' ? { ...p, fromItemId: 'engine-oil' } : p)),
+          }
+        : e,
+    ),
+  };
+}
+
+// ───────────── Цены расходника → записи расходов ─────────────
+
+const hasPrice = (p: Part) => Number.isFinite(p.price) && (p.price as number) > 0;
+
+/**
+ * Что сделать с расходами после правки расходника:
+ * - «Последняя замена» новее всех его записей → новая запись ТО с его запчастями и ценами;
+ * - иначе в его последней записи пустые цены берутся из «что использую»
+ *   (у записи без единой цены — весь список, иначе по совпадению названия).
+ * Цены, уже указанные в записях, не меняются.
+ */
+export function itemExpenseChange(
+  it: MaintenanceItem,
+  expenses: Expense[],
+): { add: Omit<Expense, 'id' | 'createdAt'> } | { update: Expense } | null {
+  const mine = expenses
+    .filter((e) => e.replacedItemIds?.includes(it.id))
+    .sort((a, b) => b.date.localeCompare(a.date) || (b.odometerKm ?? 0) - (a.odometerKm ?? 0));
+  const latest = mine[0];
+  const products = it.products.map((p) => ({ ...p, fromItemId: it.id }));
+  if (it.lastDoneDate && (!latest || latest.date < it.lastDoneDate)) {
+    return {
+      add: {
+        category: 'service',
+        date: it.lastDoneDate,
+        odometerKm: it.lastDoneKm,
+        odometerSource: 'manual',
+        amount: round2(partsSum(products)),
+        parts: products,
+        replacedItemIds: [it.id],
+      },
+    };
+  }
+  if (!latest || !it.products.some(hasPrice)) return null;
+  const own = (latest.parts ?? []).filter((p) => p.fromItemId === it.id || (latest.replacedItemIds?.length ?? 0) <= 1);
+  let parts: ExpensePart[];
+  if (!own.some(hasPrice)) {
+    parts = [...(latest.parts ?? []).filter((p) => !own.includes(p)), ...products];
+  } else {
+    const byName = new Map(it.products.filter(hasPrice).map((p) => [p.name.toLowerCase(), p.price as number]));
+    parts = (latest.parts ?? []).map((p) => (own.includes(p) && !hasPrice(p) && byName.has(p.name.toLowerCase()) ? { ...p, price: byName.get(p.name.toLowerCase()) } : p));
+  }
+  if (partsSum(parts) === partsSum(latest.parts)) return null;
+  const next = { ...latest, parts };
+  return { update: { ...next, amount: round2(serviceAmount(next)) } };
+}
+
+/** Полисы со своей ценой без записи в расходах — привязать к такой же записи или создать её (дата — начало срока). */
+export function linkPolicyExpenses(policies: InsurancePolicy[], expenses: Expense[], today = todayIso()): { policies: InsurancePolicy[]; expenses: Expense[] } {
+  let es = expenses;
+  const ps = policies.map((p) => {
+    if (p.expenseId && es.some((e) => e.id === p.expenseId)) return p;
+    if (!(p.price && p.price > 0)) return { ...p, expenseId: undefined };
+    const same = es.find((e) => e.category === 'insurance' && (e.policy?.id === p.id || (Math.abs(e.amount - (p.price as number)) < 0.01 && e.date >= shiftIso(p.startDate, -60) && e.date <= p.endDate)));
+    if (same) return { ...p, expenseId: same.id };
+    const id = `policy-${p.id}-${p.startDate}`;
+    es = [
+      {
+        id,
+        category: 'insurance',
+        date: p.startDate <= today ? p.startDate : today,
+        odometerSource: 'manual',
+        amount: round2(p.price),
+        note: [policyTitle(p.type), p.insurer].filter(Boolean).join(' · '),
+        createdAt: Date.now(),
+      },
+      ...es,
+    ];
+    return { ...p, expenseId: id };
+  });
+  return { policies: ps, expenses: es };
+}
+
+function shiftIso(iso: string, days: number): string {
+  const d = parseIsoDate(iso) ?? new Date();
+  d.setDate(d.getDate() + days);
+  return toIsoDate(d);
 }

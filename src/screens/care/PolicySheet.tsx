@@ -18,7 +18,7 @@ import {
 } from '../../store/maintenanceStore';
 import { colors, num } from '../../theme';
 import { askNotificationPermission } from '../../utils/policyReminders';
-import { AmountHero, BottomSheet, careStyles, CheckRow, DateField, Field, fmtMoney, FormError, numText, parseNum, PrimaryButton } from './CareUi';
+import { AmountHero, BottomSheet, careStyles, DateField, Field, fmtMoney, FormError, numText, parseNum, PrimaryButton } from './CareUi';
 
 export type PolicyTarget = { mode: 'edit' | 'renew' } | null;
 
@@ -39,7 +39,6 @@ export function PolicySheet({ target, onClose }: { target: PolicyTarget; onClose
   const [end, setEnd] = useState(yearAfter(todayIso()));
   const [price, setPrice] = useState('');
   const [remind, setRemind] = useState<number[]>(DEFAULT_REMIND_DAYS);
-  const [toExpenses, setToExpenses] = useState(true);
   const [error, setError] = useState<string>();
 
   const current: InsurancePolicy | null = mainPolicy(policies);
@@ -57,7 +56,6 @@ export function PolicySheet({ target, onClose }: { target: PolicyTarget; onClose
     setEnd(renew ? yearAfter(s) : p?.endDate ?? yearAfter(s));
     setPrice(p?.price !== undefined ? numText(p.price) : '');
     setRemind(p?.remindDays ?? DEFAULT_REMIND_DAYS);
-    setToExpenses(true);
     setError(undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [target]);
@@ -77,13 +75,14 @@ export function PolicySheet({ target, onClose }: { target: PolicyTarget; onClose
       remindDays: [...remind].sort((a, b) => b - a),
     };
     const st = useMaintenanceStore.getState();
-    const record = renew || (first && toExpenses);
-    if (record) {
+    // Цена полиса всегда попадает в расходы: при сохранении — запись датой начала срока (или правка её суммы),
+    // при продлении — новая запись сегодняшним числом.
+    if (renew) {
       const obd = st.odometerSource === 'obd' && st.currentOdometerKm !== null;
       st.renewPolicy(draft, {
-        date: renew ? todayIso() : start,
-        odometerKm: renew && st.currentOdometerKm !== null ? st.currentOdometerKm : undefined,
-        odometerSource: renew && obd ? 'obd' : 'manual',
+        date: todayIso(),
+        odometerKm: st.currentOdometerKm ?? undefined,
+        odometerSource: obd ? 'obd' : 'manual',
       });
     } else st.savePolicy(draft);
     if (first && remind.length) askNotificationPermission();
@@ -94,7 +93,7 @@ export function PolicySheet({ target, onClose }: { target: PolicyTarget; onClose
 
   return (
     <BottomSheet visible={!!target} title={renew ? 'Продление полиса' : policyTitle(type)} onClose={onClose} footer={<PrimaryButton label={label} onPress={save} />}>
-      <AmountHero caption="Цена полиса" value={price} onChange={setPrice} sub={renew ? 'Оплата попадёт в расходы сегодняшним числом' : undefined} />
+      <AmountHero caption="Цена полиса" value={price} onChange={setPrice} sub={renew ? 'Оплата попадёт в расходы сегодняшним числом' : 'Учитывается в расходах'} />
       <View style={{ gap: 6 }}>
         <Text style={careStyles.label}>Тип полиса</Text>
         <View style={styles.chips}>
@@ -141,7 +140,6 @@ export function PolicySheet({ target, onClose }: { target: PolicyTarget; onClose
         </View>
         <Text style={careStyles.muted}>Напоминание в 10:00 — при открытии приложения, и уведомлением, если браузер разрешит.</Text>
       </View>
-      {first ? <CheckRow title="Учесть цену в расходах" sub="Запись «Страховка» датой начала полиса" value={toExpenses} onChange={setToExpenses} /> : null}
       <FormError text={error} />
     </BottomSheet>
   );

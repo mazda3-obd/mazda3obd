@@ -5,6 +5,9 @@ import {
   Expense,
   InsurancePolicy,
   MaintenanceItem,
+  itemExpenseChange,
+  linkPolicyExpenses,
+  mergeEngineService,
   migrateV1Items,
   OdometerSource,
   policyTitle,
@@ -180,13 +183,8 @@ export const useMaintenanceStore = create<CareState>()(
 
         addExpense(d) {
           const e: Expense = { ...d, id: newId(), createdAt: Date.now() };
-          if (e.policy) e.policy = { ...e.policy, id: e.policy.id || e.id };
           const s = get();
-          set({
-            expenses: [e, ...s.expenses],
-            items: applyReplaced(s.items, e),
-            policies: e.policy ? [...s.policies.filter((p) => p.id !== e.policy!.id), e.policy] : s.policies,
-          });
+          set({ expenses: [e, ...s.expenses], items: applyReplaced(s.items, e) });
           afterSave(e);
           return e.id;
         },
@@ -196,13 +194,14 @@ export const useMaintenanceStore = create<CareState>()(
           const old = s.expenses.find((x) => x.id === id);
           if (!old) return;
           const e: Expense = { ...d, id, createdAt: old.createdAt };
-          if (e.policy) e.policy = { ...e.policy, id: e.policy.id || old.policy?.id || id };
           const expenses = s.expenses.map((x) => (x.id === id ? e : x));
           const others = expenses.filter((x) => x.id !== id);
           let items = revertReplaced(s.items, old, others);
           items = applyReplaced(items, e);
-          let policies = old.policy ? s.policies.filter((p) => p.id !== old.policy!.id) : s.policies;
-          if (e.policy) policies = [...policies, e.policy];
+          // Сумму записи полиса поменяли — у полиса та же цена; запись перестала быть страховкой — связь снимается.
+          const policies = s.policies.map((p) =>
+            p.expenseId !== id ? p : e.category === 'insurance' ? { ...p, price: e.amount > 0 ? e.amount : p.price } : { ...p, expenseId: undefined },
+          );
           set({ expenses, items, policies });
           afterSave(e);
         },
@@ -215,26 +214,53 @@ export const useMaintenanceStore = create<CareState>()(
           set({
             expenses,
             items: revertReplaced(s.items, old, expenses),
-            policies: old.policy ? s.policies.filter((p) => p.id !== old.policy!.id) : s.policies,
+            // Полис остаётся; запись его цены удалена — без связи (при следующем сохранении полиса появится снова).
+            policies: s.policies.map((p) => (p.expenseId === id ? { ...p, expenseId: undefined } : p)),
           });
         },
 
         savePolicy(p) {
-          const cur = mainPolicy(get().policies);
-          set({ policies: [{ ...p, id: cur?.id ?? POLICY_ID }] });
+          const s = get();
+          const cur = mainPolicy(s.policies);
+          const id = cur?.id ?? POLICY_ID;
+          const linked = cur?.expenseId ? s.expenses.find((e) => e.id === cur.expenseId) : undefined;
+          const note = [policyTitle(p.type), p.insurer].filter(Boolean).join(' · ');
+          let expenseId = linked?.id;
+          if (p.price && p.price > 0) {
+            // Цена полиса всегда в расходах: есть запись — меняется её сумма, нет — создаётся (дата — начало срока).
+            if (linked) get().updateExpense(linked.id, { ...linked, amount: round2(p.price), note });
+            else
+              expenseId = get().addExpense({
+                category: 'insurance',
+                date: p.startDate <= todayIso() ? p.startDate : todayIso(),
+                odometerSource: 'manual',
+                amount: round2(p.price),
+                note,
+              });
+          } else if (linked) {
+            get().removeExpense(linked.id);
+            expenseId = undefined;
+          }
+          set({ policies: [{ ...p, id, expenseId }] });
         },
 
         renewPolicy(p, paid) {
-          get().savePolicy(p);
-          if (!(p.price && p.price > 0)) return null;
-          return get().addExpense({
-            category: 'insurance',
-            date: paid.date,
-            odometerKm: paid.odometerKm,
-            odometerSource: paid.odometerSource,
-            amount: round2(p.price),
-            note: [policyTitle(p.type), p.insurer].filter(Boolean).join(' · '),
-          });
+          const s = get();
+          const id = mainPolicy(s.policies)?.id ?? POLICY_ID;
+          // Новый срок — новая запись об оплате; запись прошлого срока остаётся в истории.
+          const expenseId =
+            p.price && p.price > 0
+              ? get().addExpense({
+                  category: 'insurance',
+                  date: paid.date,
+                  odometerKm: paid.odometerKm,
+                  odometerSource: paid.odometerSource,
+                  amount: round2(p.price),
+                  note: [policyTitle(p.type), p.insurer].filter(Boolean).join(' · '),
+                })
+              : undefined;
+          set({ policies: [{ ...p, id, expenseId }] });
+          return expenseId ?? null;
         },
 
         addItem(d) {
@@ -245,6 +271,11 @@ export const useMaintenanceStore = create<CareState>()(
 
         updateItem(id, patch) {
           set({ items: get().items.map((it) => (it.id === id ? { ...it, ...patch } : it)) });
+          // Цены и «Последняя замена» расходника попадают в расходы.
+          const it = get().items.find((x) => x.id === id);
+          const ch = it ? itemExpenseChange(it, get().expenses) : null;
+          if (ch && 'add' in ch) get().addExpense(ch.add);
+          else if (ch) get().updateExpense(ch.update.id, ch.update);
         },
 
         removeItem(id) {
@@ -259,7 +290,7 @@ export const useMaintenanceStore = create<CareState>()(
     },
     {
       name: STORE_KEY,
-      version: 2,
+      version: 3,
       storage: createJSONStorage(() => webStorage),
       partialize: (s) => ({
         currentOdometerKm: s.currentOdometerKm,
@@ -279,7 +310,18 @@ export const useMaintenanceStore = create<CareState>()(
 /** Состояние версии 1 (старая вкладка «Уход») → версия 2. Исходник сохраняется рядом. */
 export function migratePersisted(persisted: unknown, version: number): Partial<CareState> {
   const p = (typeof persisted === 'object' && persisted !== null ? persisted : {}) as Record<string, unknown>;
-  if (version >= 2) return p as Partial<CareState>;
+  const v2 = version >= 2 ? (p as Partial<CareState>) : migrateV1(p, version);
+  return version >= 3 ? v2 : migrateV2(v2);
+}
+
+/** Версия 2 → 3: масло и фильтры одним расходником, цена полиса — запись в расходах. */
+export function migrateV2(st: Partial<CareState>): Partial<CareState> {
+  const merged = mergeEngineService(Array.isArray(st.items) ? st.items : cloneDefaults(), Array.isArray(st.expenses) ? st.expenses : []);
+  const linked = linkPolicyExpenses(Array.isArray(st.policies) ? st.policies : [], merged.expenses);
+  return { ...st, items: merged.items, expenses: linked.expenses, policies: linked.policies };
+}
+
+function migrateV1(p: Record<string, unknown>, version: number): Partial<CareState> {
   try {
     if (typeof localStorage !== 'undefined' && !localStorage.getItem(LEGACY_COPY_KEY)) {
       localStorage.setItem(LEGACY_COPY_KEY, JSON.stringify({ state: p, version }));

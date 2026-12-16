@@ -47,7 +47,7 @@ export function dailyKm(expenses: Expense[], trips: TripRecord[], now = Date.now
 }
 
 const GENITIVE: Record<string, string> = {
-  'engine-oil': 'масла',
+  'engine-oil': 'масла и фильтров',
   'air-filter': 'воздушного фильтра',
   'cabin-filter': 'салонного фильтра',
   atf: 'масла АКПП',

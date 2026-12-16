@@ -166,7 +166,7 @@ export function OverviewPage({
                   {[fmtShortDate(e.date), e.odometerKm !== undefined ? `${fmtInt(e.odometerKm)} км` : expenseDetails(e, economy)].filter(Boolean).join(' · ')}
                 </Text>
               </View>
-              <Text style={[styles.rowAmount, num, e.migrated && !e.amount && { color: colors.textDim }]}>{e.migrated && !e.amount ? '—' : `${fmtMoney(e.amount)} ₴`}</Text>
+              <Text style={[styles.rowAmount, num, !e.amount && e.category !== 'fuel' && { color: colors.textDim }]}>{!e.amount && e.category !== 'fuel' ? '—' : `${fmtMoney(e.amount)} ₴`}</Text>
             </Pressable>
           ))
         ) : (

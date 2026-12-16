@@ -547,6 +547,25 @@ export function GhostButton({ label, onPress, color, style, icon }: { label: str
   );
 }
 
+/** Количество с выбором единицы: поле и переключатель «шт | л». */
+export function QtyField({ label = 'Количество', value, unit, onChange, onUnit }: { label?: string; value: string; unit: 'шт' | 'л'; onChange: (v: string) => void; onUnit: (u: 'шт' | 'л') => void }) {
+  return (
+    <View style={styles.field}>
+      <Text style={styles.label}>{label}</Text>
+      <View style={{ flexDirection: 'row', gap: 6 }}>
+        <Field small value={value} onChange={onChange} numeric placeholder="1" />
+        <View style={styles.unitGroup} accessibilityRole="radiogroup" accessibilityLabel="Единица">
+          {(['шт', 'л'] as const).map((u) => (
+            <Pressable key={u} onPress={() => onUnit(u)} accessibilityRole="radio" accessibilityState={{ selected: unit === u }} style={[styles.unitPill, unit === u && styles.unitPillOn]}>
+              <Text style={[styles.unitPillText, unit === u && styles.unitPillTextOn]}>{u}</Text>
+            </Pressable>
+          ))}
+        </View>
+      </View>
+    </View>
+  );
+}
+
 export const FormError = ({ text }: { text?: string }) => (text ? <Text style={styles.formError}>{text}</Text> : null);
 
 // ───────────── Нижний переключатель и «+» ─────────────
@@ -611,6 +630,11 @@ const styles = StyleSheet.create({
   segmentLg: { borderRadius: 14, backgroundColor: colors.cardInner, borderColor: colors.borderStrong },
   segBtn: { height: 30, paddingHorizontal: 12, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
   segBtnLg: { height: 44, borderRadius: 11 },
+  unitGroup: { flexDirection: 'row', padding: 3, gap: 2, borderRadius: 12, borderWidth: 1, borderColor: colors.borderStrong, backgroundColor: colors.cardInner },
+  unitPill: { minWidth: 30, paddingHorizontal: 6, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
+  unitPillOn: { backgroundColor: colors.text },
+  unitPillText: { fontSize: 13, fontWeight: '700', color: colors.textMuted },
+  unitPillTextOn: { color: colors.bg, fontWeight: '800' },
   segText: { fontSize: 13 },
   /** В ряду поля делят ширину поровну, в колонке — по высоте содержимого. */
   field: { gap: 6, flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0, minHeight: 'auto' } as ViewStyle,

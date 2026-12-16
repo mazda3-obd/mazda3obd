@@ -3,7 +3,7 @@
  * пробег OBD | Вручную, дата, фото чека, заметка; внизу «Сохранить · сумма».
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, Text, View, ViewStyle } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import {
   expenseTitle,
   Category,
@@ -25,7 +25,6 @@ import {
 import { useTripStore } from '../../store/tripStore';
 import { colors, num } from '../../theme';
 import { confirmAction } from '../../utils/confirm';
-import { deleteReceiptPhoto, pickReceiptPhoto, receiptPhotoUrl } from '../../utils/receiptPhotos';
 import {
   AmountHero,
   BottomSheet,
@@ -40,6 +39,7 @@ import {
   parseNum,
   GhostButton,
   PrimaryButton,
+  QtyField,
   Segment,
   fmtMoney,
 } from './CareUi';
@@ -138,7 +138,6 @@ export function ExpenseSheet({ target, onClose }: { target: ExpenseTarget; onClo
   const [kmText, setKmText] = useState('');
   const [date, setDate] = useState(todayIso());
   const [note, setNote] = useState('');
-  const [photo, setPhoto] = useState<string | undefined>();
   const [parts, setParts] = useState<ExpensePart[]>([]);
   const [checked, setChecked] = useState<string[]>([]);
   const [labor, setLabor] = useState('');
@@ -159,7 +158,6 @@ export function ExpenseSheet({ target, onClose }: { target: ExpenseTarget; onClo
     setEditor(null);
     setRemember([]);
     setNote(e?.note ?? '');
-    setPhoto(e?.receiptPhotoUri);
     setDate(e?.date ?? todayIso());
     if (e) {
       setKmMode(e.odometerSource);
@@ -269,7 +267,7 @@ export function ExpenseSheet({ target, onClose }: { target: ExpenseTarget; onClo
       odometerSource: kmMode,
       amount: round2(amount),
       note: note.trim() || undefined,
-      receiptPhotoUri: photo,
+      receiptPhotoUri: editing?.receiptPhotoUri,
     };
     if (category === 'fuel') {
       Object.assign(draft, {
@@ -291,7 +289,6 @@ export function ExpenseSheet({ target, onClose }: { target: ExpenseTarget; onClo
     if (editing?.policy) draft.policy = editing.policy;
     const store = useMaintenanceStore.getState();
     if (editing) {
-      if (editing.receiptPhotoUri && editing.receiptPhotoUri !== photo) void deleteReceiptPhoto(editing.receiptPhotoUri);
       store.updateExpense(editing.id, draft);
     } else store.addExpense(draft);
     // «Запомнить для расходника»: позиция добавляется в его «что использую».
@@ -305,8 +302,6 @@ export function ExpenseSheet({ target, onClose }: { target: ExpenseTarget; onClo
   };
 
   const closeSheet = () => {
-    // Новое фото, которое так и не сохранили, удаляется.
-    if (photo && photo !== editing?.receiptPhotoUri) void deleteReceiptPhoto(photo);
     onClose();
   };
 
@@ -314,8 +309,6 @@ export function ExpenseSheet({ target, onClose }: { target: ExpenseTarget; onClo
     if (!editing) return;
     const e = editing;
     confirmAction('Удалить запись?', `${expenseTitle(e, useMaintenanceStore.getState().items)} · ${fmtMoney(e.amount)} ₴ от ${e.date.split('-').reverse().join('.')}`, 'Удалить', () => {
-      void deleteReceiptPhoto(e.receiptPhotoUri);
-      if (photo && photo !== e.receiptPhotoUri) void deleteReceiptPhoto(photo);
       useMaintenanceStore.getState().removeExpense(e.id);
       onClose();
     });
@@ -498,7 +491,6 @@ export function ExpenseSheet({ target, onClose }: { target: ExpenseTarget; onClo
         <DateField label={category === 'insurance' ? 'Дата оплаты' : 'Дата'} value={date} onChange={setDate} />
       )}
 
-      {withParts ? <ReceiptPhoto uri={photo} onChange={setPhoto} onError={setError} /> : null}
 
       <Field label="Заметка" value={note} onChange={setNote} placeholder={category === 'wash' ? 'Комплекс, кузов + салон' : undefined} />
       <FormError text={error} />
@@ -550,16 +542,8 @@ function PartEditor({
         <Field small label="Артикул" value={draft.partNumber} onChange={(v) => set({ partNumber: v })} placeholder="необязательно" />
       </View>
       <View style={{ flexDirection: 'row', gap: 8 }}>
-        <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0, minHeight: 'auto', gap: 6 } as ViewStyle}>
-          <Text style={careStyles.label}>Кол-во</Text>
-          <View style={{ flexDirection: 'row', gap: 6 }}>
-            <Field small value={draft.qty} onChange={(v) => set({ qty: v })} numeric />
-            <Pressable onPress={() => set({ unit: draft.unit === 'шт' ? 'л' : 'шт' })} style={styles.unitBtn} accessibilityRole="button" accessibilityLabel="Единица">
-              <Text style={styles.unitBtnText}>{draft.unit}</Text>
-            </Pressable>
-          </View>
-        </View>
-        <Field small label="Цена" value={draft.price} onChange={(v) => set({ price: v })} unit="₴" numeric placeholder="0" />
+        <QtyField value={draft.qty} unit={draft.unit} onChange={(v) => set({ qty: v })} onUnit={(u) => set({ unit: u })} />
+        <Field small label="Цена за всё" value={draft.price} onChange={(v) => set({ price: v })} unit="₴" numeric placeholder="0" />
       </View>
       {rememberFor ? (
         <Pressable onPress={() => set({ remember: !draft.remember })} style={styles.rememberRow} accessibilityRole="checkbox" accessibilityState={{ checked: draft.remember }}>
@@ -586,53 +570,6 @@ function PartEditor({
 
 // ───────────── Фото чека ─────────────
 
-function ReceiptPhoto({ uri, onChange, onError }: { uri?: string; onChange: (u: string | undefined) => void; onError: (m: string) => void }) {
-  const [url, setUrl] = useState<string | null>(null);
-  useEffect(() => {
-    let live = true;
-    let made: string | null = null;
-    if (uri)
-      void receiptPhotoUrl(uri).then((u) => {
-        made = u;
-        if (live) setUrl(u);
-        else if (u) URL.revokeObjectURL(u);
-      });
-    else setUrl(null);
-    return () => {
-      live = false;
-      if (made?.startsWith('blob:')) URL.revokeObjectURL(made);
-    };
-  }, [uri]);
-
-  if (uri) {
-    return (
-      <View style={styles.photoRow}>
-        {url ? <Image source={{ uri: url }} style={styles.photoThumb} resizeMode="cover" accessibilityLabel="Фото чека" /> : <View style={styles.photoThumb} />}
-        <View style={{ flex: 1, gap: 2 }}>
-          <Text style={careStyles.rowTitle}>Фото чека</Text>
-          <Text style={careStyles.rowSub}>Хранится только в этом браузере</Text>
-        </View>
-        <Pressable
-          onPress={() => {
-            void deleteReceiptPhoto(uri);
-            onChange(undefined);
-          }}
-          accessibilityRole="button"
-          accessibilityLabel="Удалить фото"
-          style={styles.pencil}
-        >
-          <CareIcon name="close" size={16} color={colors.textMuted} />
-        </Pressable>
-      </View>
-    );
-  }
-  return (
-    <Pressable onPress={() => pickReceiptPhoto(onChange, onError)} accessibilityRole="button" style={[styles.dashed, { height: 52 }]}>
-      <CareIcon name="camera" size={18} color={colors.textSecondary} />
-      <Text style={[styles.dashedText, { fontSize: 14 }]}>Фото чека или заказ-наряда</Text>
-    </Pressable>
-  );
-}
 
 const styles = StyleSheet.create({
   typeGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
@@ -688,8 +625,6 @@ const styles = StyleSheet.create({
   editorHint: { fontSize: 11, fontWeight: '700', color: colors.textMuted },
   suggest: { height: 32, paddingHorizontal: 12, borderRadius: 16, borderWidth: 1, borderColor: colors.borderStrong, backgroundColor: colors.sheet, justifyContent: 'center' },
   suggestText: { fontSize: 12, fontWeight: '700', color: colors.textSecondary },
-  unitBtn: { width: 48, height: 48, borderRadius: 12, borderWidth: 1, borderColor: colors.borderStrong, backgroundColor: colors.sheet, alignItems: 'center', justifyContent: 'center' },
-  unitBtnText: { fontSize: 13, fontWeight: '700', color: colors.textMuted },
   rememberRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   rememberText: { flex: 1, fontSize: 13, color: colors.textSecondary },
   editorBtn: { flex: 1, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
@@ -699,6 +634,4 @@ const styles = StyleSheet.create({
   pillOn: { backgroundColor: colors.text, borderColor: colors.text },
   pillText: { fontSize: 13, fontWeight: '700', color: colors.textSecondary },
   obdLine: { fontSize: 12, color: colors.ok },
-  photoRow: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 10, borderRadius: 14, backgroundColor: colors.cardInner, borderWidth: 1, borderColor: colors.borderStrong },
-  photoThumb: { width: 48, height: 48, borderRadius: 10, backgroundColor: colors.sheet },
 });
