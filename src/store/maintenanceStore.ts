@@ -1,140 +1,44 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist, StateStorage } from 'zustand/middleware';
+import {
+  DEFAULT_ITEMS,
+  Expense,
+  InsurancePolicy,
+  MaintenanceItem,
+  migrateV1Items,
+  OdometerSource,
+  policyTitle,
+  round2,
+  todayIso,
+} from './careModel';
+import { useTripStore } from './tripStore';
+
+export * from './careModel';
 
 /**
- * Регламент ТО: текущий пробег автомобиля и карточки расходников с интервалами замены.
+ * «Уход»: общий пробег автомобиля, расходы, расходники с «что использую» и страховые полисы.
  *
- * Пробег берётся из OBD (PID 01A6). Если блок его не отдаёт — к последнему известному значению
- * прибавляется пробег каждой завершённой поездки из журнала; в любой момент его можно поправить вручную.
+ * Пробег берётся из OBD (PID 01A6) и оттуда только растёт; ручной ввод доступен всегда. Если блок
+ * пробег не отдаёт, к последнему известному значению прибавляется пробег завершённых поездок.
+ *
+ * Хранилище — тот же ключ localStorage, что и у старой вкладки, версия 2. При первом запуске
+ * данные версии 1 переносятся (migrate), а их исходная копия остаётся под ключом LEGACY_COPY_KEY.
  */
 
-// ───────────── Типы ─────────────
-
-export type OdometerSource = 'obd' | 'manual' | 'trips';
-
-/** Прошлая замена — запись истории ТО. */
-export interface ServiceRecord {
-  id: string;
-  /** Дата замены, YYYY-MM-DD. */
-  date: string | null;
-  km: number;
-  specification: string;
-  note?: string;
-}
-
-export interface MaintenanceItem {
-  id: string;
-  title: string;
-  specification: string;
-  /** Пробег последней замены; null — ещё не указан. */
-  lastServiceKm: number | null;
-  /** Дата последней замены, YYYY-MM-DD. */
-  lastServiceDate: string | null;
-  lastNote?: string;
-  intervalKm: number;
-  intervalMonths?: number;
-  /** Прошлые замены, новые сверху. */
-  history: ServiceRecord[];
-}
-
-export type ItemDraft = Pick<MaintenanceItem, 'title' | 'specification' | 'intervalKm' | 'intervalMonths' | 'lastServiceKm' | 'lastServiceDate'>;
-
-export interface ServiceInput {
-  km: number;
-  date: string | null;
-  specification: string;
-  note?: string;
-}
-
-// ───────────── Пресет Mazda 3 2.5 AWD ─────────────
-
-const preset = (id: string, title: string, specification: string, intervalKm: number, intervalMonths?: number): MaintenanceItem => ({
-  id,
-  title,
-  specification,
-  lastServiceKm: null,
-  lastServiceDate: null,
-  intervalKm,
-  intervalMonths,
-  history: [],
-});
-
-export const MAZDA3_PRESET: MaintenanceItem[] = [
-  preset('engine-oil', 'Масло двигателя + фильтр', 'Mazda Original Oil Supra-X 0W-20, 4.8 л + масляный фильтр', 7_500, 12),
-  preset('air-filter', 'Воздушный фильтр', 'Фильтр двигателя Skyactiv-G 2.5', 15_000, 24),
-  preset('cabin-filter', 'Салонный фильтр', 'Угольный фильтр салона', 15_000, 12),
-  preset('atf', 'Масло АКПП', 'Mazda ATF FZ (Skyactiv-Drive)', 50_000),
-  preset('awd-oil', 'Масло раздатки и заднего редуктора AWD', 'Трансмиссионное масло — по сервисной книжке', 45_000),
-  preset('spark-plugs', 'Свечи зажигания', 'Иридиевые, 4 шт.', 60_000),
-];
-
-/** Пороги цвета полосы: до 75 % — зелёный, 75–90 % — янтарный, выше — красный. */
-export const SERVICE_THRESHOLDS = { soon: 0.75, due: 0.9 };
-
+export const STORE_KEY = 'mazda3obd.maintenance.v1';
+export const LEGACY_COPY_KEY = 'mazda3obd.maintenance.v1.before-update4';
 const MAX_ODOMETER_KM = 2_000_000;
 
-// ───────────── Расчёты ─────────────
+export type ExpenseDraft = Omit<Expense, 'id' | 'createdAt'>;
+export type ItemDraft = Omit<MaintenanceItem, 'id'>;
+export type PolicyDraft = Omit<InsurancePolicy, 'id'>;
+export const POLICY_ID = 'osago';
 
-export type ServiceLevel = 'ok' | 'soon' | 'due' | 'unknown';
+/** Полис во вкладке один и показывается всегда; если их несколько (старые копии) — ближайший к окончанию. */
+export const mainPolicy = (ps: InsurancePolicy[]): InsurancePolicy | null =>
+  ps.length ? [...ps].sort((a, b) => a.endDate.localeCompare(b.endDate)).find((p) => p.endDate >= todayIso()) ?? ps.reduce((a, b) => (a.endDate > b.endDate ? a : b)) : null;
 
-export interface ServiceStatus {
-  level: ServiceLevel;
-  /** Доля израсходованного интервала (0…1+), большее из км и месяцев. */
-  progress: number;
-  nextKm: number | null;
-  /** Осталось км; отрицательное — перепробег. */
-  remainingKm: number | null;
-  /** Срок по времени, YYYY-MM-DD. */
-  dueDate: string | null;
-  /** Срок по времени уже прошёл. */
-  overdueByTime: boolean;
-}
-
-export function parseIsoDate(d: string | null | undefined): Date | null {
-  const m = d?.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null;
-}
-
-export const toIsoDate = (d: Date) =>
-  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-
-export function addMonths(iso: string, months: number): string | null {
-  const d = parseIsoDate(iso);
-  if (!d) return null;
-  const day = d.getDate();
-  d.setDate(1);
-  d.setMonth(d.getMonth() + months);
-  // 31 января + 1 мес. → 28/29 февраля, а не 3 марта.
-  d.setDate(Math.min(day, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()));
-  return toIsoDate(d);
-}
-
-export function serviceStatus(item: MaintenanceItem, odometerKm: number | null, now = Date.now()): ServiceStatus {
-  const nextKm = item.lastServiceKm !== null ? item.lastServiceKm + item.intervalKm : null;
-  const remainingKm = nextKm !== null && odometerKm !== null ? nextKm - odometerKm : null;
-  const kmPct =
-    item.lastServiceKm !== null && odometerKm !== null && item.intervalKm > 0
-      ? Math.max(0, (odometerKm - item.lastServiceKm) / item.intervalKm)
-      : null;
-
-  let dueDate: string | null = null;
-  let timePct: number | null = null;
-  if (item.intervalMonths && item.lastServiceDate) {
-    dueDate = addMonths(item.lastServiceDate, item.intervalMonths);
-    const from = parseIsoDate(item.lastServiceDate)!.getTime();
-    const to = parseIsoDate(dueDate)!.getTime();
-    if (to > from) timePct = Math.max(0, (now - from) / (to - from));
-  }
-
-  if (kmPct === null && timePct === null) {
-    return { level: 'unknown', progress: 0, nextKm, remainingKm, dueDate, overdueByTime: false };
-  }
-  const progress = Math.max(kmPct ?? 0, timePct ?? 0);
-  const level: ServiceLevel = progress > SERVICE_THRESHOLDS.due ? 'due' : progress >= SERVICE_THRESHOLDS.soon ? 'soon' : 'ok';
-  return { level, progress, nextKm, remainingKm, dueDate, overdueByTime: (timePct ?? 0) >= 1 };
-}
-
-// ───────────── Стор ─────────────
+// ───────────── Хранилище ─────────────
 
 const webStorage: StateStorage = {
   getItem: (k) => (typeof localStorage === 'undefined' ? null : localStorage.getItem(k)),
@@ -146,110 +50,255 @@ const webStorage: StateStorage = {
   },
 };
 
-const newId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+export const newId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 const roundKm = (km: number) => Math.round(km * 10) / 10;
 const validKm = (km: number) => Number.isFinite(km) && km >= 0 && km < MAX_ODOMETER_KM;
+const cloneDefaults = () => DEFAULT_ITEMS.map((d) => ({ ...d, products: d.products.map((p) => ({ ...p })) }));
 
-interface MaintenanceState {
+// ───────────── Связь записей ТО с расходниками ─────────────
+
+/** Стоимость замены одного расходника из записи: его запчасти + доля работы; один расходник — вся сумма. */
+function costFor(e: Expense, itemId: string): number {
+  const ids = e.replacedItemIds ?? [];
+  if (ids.length <= 1) return e.amount;
+  const own = (e.parts ?? []).filter((p) => p.fromItemId === itemId).reduce((s, p) => s + (p.price ?? 0), 0);
+  return round2(own + (e.labor ?? 0) / ids.length);
+}
+
+/** Самая поздняя запись ТО/ремонта, в которой отмечен расходник. */
+function latestFor(expenses: Expense[], itemId: string): Expense | undefined {
+  return expenses
+    .filter((e) => e.replacedItemIds?.includes(itemId))
+    .sort((a, b) => b.date.localeCompare(a.date) || (b.odometerKm ?? 0) - (a.odometerKm ?? 0))[0];
+}
+
+/** Отмеченные в записи расходники начинают отсчёт заново — если запись не старее их последней замены. */
+function applyReplaced(items: MaintenanceItem[], e: Expense): MaintenanceItem[] {
+  const ids = new Set(e.replacedItemIds ?? []);
+  if (!ids.size) return items;
+  return items.map((it) => {
+    if (!ids.has(it.id) || (it.lastDoneDate && it.lastDoneDate > e.date)) return it;
+    return { ...it, lastDoneKm: e.odometerKm ?? it.lastDoneKm, lastDoneDate: e.date, lastCost: costFor(e, it.id) };
+  });
+}
+
+/** Запись удалена или из неё сняли расходник — его последняя замена берётся из оставшихся записей. */
+function revertReplaced(items: MaintenanceItem[], removed: Expense, expenses: Expense[]): MaintenanceItem[] {
+  const ids = new Set(removed.replacedItemIds ?? []);
+  return items.map((it) => {
+    if (!ids.has(it.id) || it.lastDoneDate !== removed.date || it.lastDoneKm !== (removed.odometerKm ?? it.lastDoneKm)) return it;
+    const prev = latestFor(expenses, it.id);
+    return prev ? { ...it, lastDoneKm: prev.odometerKm ?? it.lastDoneKm, lastDoneDate: prev.date, lastCost: costFor(prev, it.id) } : it;
+  });
+}
+
+// ───────────── Стор ─────────────
+
+interface CareState {
   currentOdometerKm: number | null;
   odometerSource: OdometerSource | null;
   /** Когда пробег менялся последний раз (мс). */
   odometerUpdatedAt: number | null;
   /** Последнее чтение из OBD (мс) — поездки, во время которых OBD отвечал, второй раз не прибавляются. */
   lastObdAt: number | null;
+  /** Последнее значение из OBD: меньшее из адаптера не принимается. */
+  lastObdKm: number | null;
   items: MaintenanceItem[];
+  expenses: Expense[];
+  policies: InsurancePolicy[];
 
   setObdOdometer(km: number, at: number): void;
   setManualOdometer(km: number): void;
   /** Резервный учёт: пробег завершённой поездки прибавляется к последнему известному значению. */
   addTripDistance(km: number, tripStart: number, tripEnd: number): void;
 
-  addItem(draft: ItemDraft): void;
-  updateItem(id: string, draft: ItemDraft): void;
+  addExpense(d: ExpenseDraft): string;
+  updateExpense(id: string, d: ExpenseDraft): void;
+  removeExpense(id: string): void;
+
+  /** Единственный полис (автоцивилка): создать или изменить. */
+  savePolicy(p: PolicyDraft): void;
+  /**
+   * «Продлить»: новый срок полиса и расход категории «Страховка» на его цену (если указана).
+   * Возвращает id расхода или null.
+   */
+  renewPolicy(p: PolicyDraft, paid: { date: string; odometerKm?: number; odometerSource: 'obd' | 'manual' }): string | null;
+
+  addItem(d: ItemDraft): string;
+  updateItem(id: string, patch: Partial<ItemDraft>): void;
   removeItem(id: string): void;
-  /** «Заменил»: прошлая замена уходит в историю, отсчёт начинается заново. */
-  markServiced(id: string, s: ServiceInput): void;
-  restorePreset(): void;
+  restoreDefaults(): void;
 }
 
-export const useMaintenanceStore = create<MaintenanceState>()(
+export const useMaintenanceStore = create<CareState>()(
   persist(
-    (set, get) => ({
-      currentOdometerKm: null,
-      odometerSource: null,
-      odometerUpdatedAt: null,
-      lastObdAt: null,
-      items: MAZDA3_PRESET,
+    (set, get) => {
+      /** Общие последствия сохранения записи: пробег, цена топлива, полис. */
+      const afterSave = (e: Expense) => {
+        const s = get();
+        if (e.odometerKm !== undefined && e.odometerSource === 'manual' && validKm(e.odometerKm) && (s.currentOdometerKm ?? -1) < e.odometerKm) {
+          s.setManualOdometer(e.odometerKm);
+        }
+        if (e.category === 'fuel' && e.pricePerLiter) {
+          const newest = s.expenses.filter((x) => x.category === 'fuel' && x.pricePerLiter).sort((a, b) => b.date.localeCompare(a.date) || (b.createdAt ?? 0) - (a.createdAt ?? 0))[0];
+          if (newest?.id === e.id) useTripStore.getState().setFuelPrice(e.pricePerLiter);
+        }
+      };
 
-      setObdOdometer(km, at) {
-        if (!validKm(km) || km === 0) return;
-        set({ currentOdometerKm: roundKm(km), odometerSource: 'obd', odometerUpdatedAt: at, lastObdAt: at });
-      },
+      return {
+        currentOdometerKm: null,
+        odometerSource: null,
+        odometerUpdatedAt: null,
+        lastObdAt: null,
+        lastObdKm: null,
+        items: cloneDefaults(),
+        expenses: [],
+        policies: [],
 
-      setManualOdometer(km) {
-        if (!validKm(km)) return;
-        set({ currentOdometerKm: roundKm(km), odometerSource: 'manual', odometerUpdatedAt: Date.now() });
-      },
+        setObdOdometer(km, at) {
+          if (!validKm(km) || km === 0) return;
+          const { lastObdKm } = get();
+          // Из OBD пробег только растёт: случайный меньший ответ не откатывает значение.
+          if (lastObdKm !== null && km < lastObdKm) return set({ lastObdAt: at });
+          set({ currentOdometerKm: roundKm(km), odometerSource: 'obd', odometerUpdatedAt: at, lastObdAt: at, lastObdKm: roundKm(km) });
+        },
 
-      addTripDistance(km, tripStart, tripEnd) {
-        const { currentOdometerKm, lastObdAt, odometerUpdatedAt } = get();
-        if (currentOdometerKm === null || !(km > 0)) return;
-        // OBD отвечал во время поездки — его значение уже включает этот пробег.
-        if (lastObdAt !== null && lastObdAt >= tripStart) return;
-        // Пробег введён вручную уже после окончания поездки — она в нём учтена.
-        if (odometerUpdatedAt !== null && odometerUpdatedAt >= tripEnd) return;
-        set({ currentOdometerKm: roundKm(currentOdometerKm + km), odometerSource: 'trips', odometerUpdatedAt: tripEnd });
-      },
+        setManualOdometer(km) {
+          if (!validKm(km)) return;
+          set({ currentOdometerKm: roundKm(km), odometerSource: 'manual', odometerUpdatedAt: Date.now() });
+        },
 
-      addItem(draft) {
-        set({ items: [...get().items, { ...draft, id: newId(), history: [] }] });
-      },
+        addTripDistance(km, tripStart, tripEnd) {
+          const { currentOdometerKm, lastObdAt, odometerUpdatedAt } = get();
+          if (currentOdometerKm === null || !(km > 0)) return;
+          // OBD отвечал во время поездки — его значение уже включает этот пробег.
+          if (lastObdAt !== null && lastObdAt >= tripStart) return;
+          // Пробег введён вручную уже после окончания поездки — она в нём учтена.
+          if (odometerUpdatedAt !== null && odometerUpdatedAt >= tripEnd) return;
+          set({ currentOdometerKm: roundKm(currentOdometerKm + km), odometerSource: 'trips', odometerUpdatedAt: tripEnd });
+        },
 
-      updateItem(id, draft) {
-        set({ items: get().items.map((it) => (it.id === id ? { ...it, ...draft } : it)) });
-      },
+        addExpense(d) {
+          const e: Expense = { ...d, id: newId(), createdAt: Date.now() };
+          if (e.policy) e.policy = { ...e.policy, id: e.policy.id || e.id };
+          const s = get();
+          set({
+            expenses: [e, ...s.expenses],
+            items: applyReplaced(s.items, e),
+            policies: e.policy ? [...s.policies.filter((p) => p.id !== e.policy!.id), e.policy] : s.policies,
+          });
+          afterSave(e);
+          return e.id;
+        },
 
-      removeItem(id) {
-        set({ items: get().items.filter((it) => it.id !== id) });
-      },
+        updateExpense(id, d) {
+          const s = get();
+          const old = s.expenses.find((x) => x.id === id);
+          if (!old) return;
+          const e: Expense = { ...d, id, createdAt: old.createdAt };
+          if (e.policy) e.policy = { ...e.policy, id: e.policy.id || old.policy?.id || id };
+          const expenses = s.expenses.map((x) => (x.id === id ? e : x));
+          const others = expenses.filter((x) => x.id !== id);
+          let items = revertReplaced(s.items, old, others);
+          items = applyReplaced(items, e);
+          let policies = old.policy ? s.policies.filter((p) => p.id !== old.policy!.id) : s.policies;
+          if (e.policy) policies = [...policies, e.policy];
+          set({ expenses, items, policies });
+          afterSave(e);
+        },
 
-      markServiced(id, s) {
-        if (!validKm(s.km)) return;
-        set({
-          items: get().items.map((it) => {
-            if (it.id !== id) return it;
-            const prev: ServiceRecord[] =
-              it.lastServiceKm !== null
-                ? [{ id: newId(), date: it.lastServiceDate, km: it.lastServiceKm, specification: it.specification, note: it.lastNote }]
-                : [];
-            return {
-              ...it,
-              lastServiceKm: roundKm(s.km),
-              lastServiceDate: s.date,
-              specification: s.specification.trim() || it.specification,
-              lastNote: s.note?.trim() || undefined,
-              history: [...prev, ...it.history].slice(0, 50),
-            };
-          }),
-        });
-      },
+        removeExpense(id) {
+          const s = get();
+          const old = s.expenses.find((x) => x.id === id);
+          if (!old) return;
+          const expenses = s.expenses.filter((x) => x.id !== id);
+          set({
+            expenses,
+            items: revertReplaced(s.items, old, expenses),
+            policies: old.policy ? s.policies.filter((p) => p.id !== old.policy!.id) : s.policies,
+          });
+        },
 
-      restorePreset() {
-        const have = new Set(get().items.map((i) => i.id));
-        set({ items: [...get().items, ...MAZDA3_PRESET.filter((p) => !have.has(p.id))] });
-      },
-    }),
+        savePolicy(p) {
+          const cur = mainPolicy(get().policies);
+          set({ policies: [{ ...p, id: cur?.id ?? POLICY_ID }] });
+        },
+
+        renewPolicy(p, paid) {
+          get().savePolicy(p);
+          if (!(p.price && p.price > 0)) return null;
+          return get().addExpense({
+            category: 'insurance',
+            date: paid.date,
+            odometerKm: paid.odometerKm,
+            odometerSource: paid.odometerSource,
+            amount: round2(p.price),
+            note: [policyTitle(p.type), p.insurer].filter(Boolean).join(' · '),
+          });
+        },
+
+        addItem(d) {
+          const id = newId();
+          set({ items: [...get().items, { ...d, id }] });
+          return id;
+        },
+
+        updateItem(id, patch) {
+          set({ items: get().items.map((it) => (it.id === id ? { ...it, ...patch } : it)) });
+        },
+
+        removeItem(id) {
+          set({ items: get().items.filter((it) => it.id !== id) });
+        },
+
+        restoreDefaults() {
+          const have = new Set(get().items.map((i) => i.id));
+          set({ items: [...get().items, ...cloneDefaults().filter((p) => !have.has(p.id))] });
+        },
+      };
+    },
     {
-      name: 'mazda3obd.maintenance.v1',
-      version: 1,
+      name: STORE_KEY,
+      version: 2,
       storage: createJSONStorage(() => webStorage),
       partialize: (s) => ({
         currentOdometerKm: s.currentOdometerKm,
         odometerSource: s.odometerSource,
         odometerUpdatedAt: s.odometerUpdatedAt,
         lastObdAt: s.lastObdAt,
+        lastObdKm: s.lastObdKm,
         items: s.items,
+        expenses: s.expenses,
+        policies: s.policies,
       }),
+      migrate: (persisted, version) => migratePersisted(persisted, version) as unknown as CareState,
     },
   ),
 );
+
+/** Состояние версии 1 (старая вкладка «Уход») → версия 2. Исходник сохраняется рядом. */
+export function migratePersisted(persisted: unknown, version: number): Partial<CareState> {
+  const p = (typeof persisted === 'object' && persisted !== null ? persisted : {}) as Record<string, unknown>;
+  if (version >= 2) return p as Partial<CareState>;
+  try {
+    if (typeof localStorage !== 'undefined' && !localStorage.getItem(LEGACY_COPY_KEY)) {
+      localStorage.setItem(LEGACY_COPY_KEY, JSON.stringify({ state: p, version }));
+    }
+  } catch {
+    // нет места — перенос всё равно выполняется
+  }
+  const { items, expenses } = migrateV1Items(p.items);
+  const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+  const src = p.odometerSource;
+  return {
+    currentOdometerKm: num(p.currentOdometerKm),
+    odometerSource: src === 'obd' || src === 'manual' || src === 'trips' ? src : null,
+    odometerUpdatedAt: num(p.odometerUpdatedAt),
+    lastObdAt: num(p.lastObdAt),
+    lastObdKm: src === 'obd' ? num(p.currentOdometerKm) : null,
+    // Пустой список в v1 — пользователь удалил все карточки; это сохраняется.
+    items: Array.isArray(p.items) ? items : cloneDefaults(),
+    expenses,
+    policies: [],
+  };
+}

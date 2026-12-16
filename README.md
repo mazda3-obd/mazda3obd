@@ -2,7 +2,7 @@
 
 Телеметрия, журнал поездок, уход и диагностика Mazda 3 AWD 2019 через BLE-адаптер Vgate vLinker FD+.
 
-**Сайт:** https://trepuhalov.github.io/mazda3obd/
+**Сайт:** https://mazda3-obd.github.io/mazda3obd/
 
 ## Как открыть
 - **iPhone:** в браузере **Bluefy** (Safari не умеет Bluetooth — там работает только Демо).
