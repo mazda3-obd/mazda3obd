@@ -1,6 +1,6 @@
 /** «Уход» → Расходы (макеты 02*): месяц ‹ ›, итог, ₴/км, чипы категорий, список по дням, свайп — удалить, CSV. */
-import React, { useMemo, useRef, useState } from 'react';
-import { Animated, PanResponder, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useMemo, useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Screen } from '../../components/ui/Screen';
 import {
   Category,
@@ -19,8 +19,6 @@ import {
   useMaintenanceStore,
 } from '../../store/maintenanceStore';
 import { colors, num } from '../../theme';
-import { confirmAction } from '../../utils/confirm';
-import { deleteReceiptPhoto } from '../../utils/receiptPhotos';
 import { shareTextFile } from '../../utils/shareFile';
 import { CareHeader, CareIcon, CatBadge, fitSize, fmtInt, fmtMoney, HeaderButton, MONTHS_GEN, MONTHS_NOM, plural } from './CareUi';
 
@@ -67,12 +65,6 @@ export function ExpensesPage({ onOpenExpense }: { onOpenExpense: (e: Expense) =>
       setMsg(e instanceof Error ? e.message : String(e));
     }
   };
-
-  const remove = (e: Expense) =>
-    confirmAction('Удалить запись?', `${expenseTitle(e, items)} · ${fmtMoney(e.amount)} ₴ от ${e.date.split('-').reverse().join('.')}`, 'Удалить', () => {
-      void deleteReceiptPhoto(e.receiptPhotoUri);
-      useMaintenanceStore.getState().removeExpense(e.id);
-    });
 
   return (
     <Screen dash>
@@ -127,7 +119,7 @@ export function ExpensesPage({ onOpenExpense }: { onOpenExpense: (e: Expense) =>
       ) : null}
 
       {cats.length ? (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipsScroll} contentContainerStyle={styles.chips}>
+        <View style={styles.chips}>
           <Pressable onPress={() => setFilter('all')} accessibilityRole="button" accessibilityState={{ selected: filter === 'all' }} style={[styles.chip, filter === 'all' && styles.chipOn]}>
             <Text style={[styles.chipText, filter === 'all' && styles.chipTextOn]}>Все</Text>
           </Pressable>
@@ -140,7 +132,7 @@ export function ExpensesPage({ onOpenExpense }: { onOpenExpense: (e: Expense) =>
               </Pressable>
             );
           })}
-        </ScrollView>
+        </View>
       ) : null}
 
       {days.length ? (
@@ -153,8 +145,8 @@ export function ExpensesPage({ onOpenExpense }: { onOpenExpense: (e: Expense) =>
               </Text>
               <View style={styles.dayCard}>
                 {list.map((e, i) => (
-                  <SwipeRow key={e.id} onDelete={() => remove(e)} last={i === list.length - 1}>
-                    <Pressable onPress={() => onOpenExpense(e)} accessibilityRole="button" accessibilityHint="Смахните влево, чтобы удалить" style={styles.row}>
+                  <View key={e.id} style={i < list.length - 1 && styles.rowLine}>
+                    <Pressable onPress={() => onOpenExpense(e)} accessibilityRole="button" accessibilityHint="Открыть запись: правка и удаление" style={styles.row}>
                       <CatBadge category={e.category} />
                       <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
                         <Text style={styles.rowTitle} numberOfLines={1}>
@@ -171,7 +163,7 @@ export function ExpensesPage({ onOpenExpense }: { onOpenExpense: (e: Expense) =>
                         {e.odometerKm !== undefined ? <Text style={[styles.km, num]}>{fmtInt(e.odometerKm)} км</Text> : null}
                       </View>
                     </Pressable>
-                  </SwipeRow>
+                  </View>
                 ))}
               </View>
             </View>
@@ -185,56 +177,6 @@ export function ExpensesPage({ onOpenExpense }: { onOpenExpense: (e: Expense) =>
 }
 
 /** Строка со свайпом влево: открывается красная «Удалить», дотянули дальше — сразу подтверждение. */
-function SwipeRow({ children, onDelete, last }: { children: React.ReactNode; onDelete: () => void; last: boolean }) {
-  const x = useRef(new Animated.Value(0)).current;
-  const open = useRef(false);
-  const back = () => {
-    open.current = false;
-    Animated.spring(x, { toValue: 0, useNativeDriver: false, bounciness: 0 }).start();
-  };
-  const pan = useMemo(
-    () =>
-      PanResponder.create({
-        onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dx) > 10 && Math.abs(g.dx) > Math.abs(g.dy) * 1.5,
-        onPanResponderMove: (_, g) => x.setValue(Math.min(0, Math.max(-140, g.dx + (open.current ? -88 : 0)))),
-        onPanResponderRelease: (_, g) => {
-          const dx = g.dx + (open.current ? -88 : 0);
-          if (dx < -120) {
-            back();
-            onDelete();
-          } else if (dx < -44) {
-            open.current = true;
-            Animated.spring(x, { toValue: -88, useNativeDriver: false, bounciness: 0 }).start();
-          } else back();
-        },
-        onPanResponderTerminate: back,
-      }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [onDelete],
-  );
-  return (
-    <View style={[styles.swipe, !last && styles.rowLine]}>
-      <Animated.View style={[styles.deleteZone, { opacity: x.interpolate({ inputRange: [-24, -4], outputRange: [1, 0], extrapolate: 'clamp' }) }]}>
-      <Pressable
-        onPress={() => {
-          back();
-          onDelete();
-        }}
-        accessibilityRole="button"
-        accessibilityLabel="Удалить запись"
-        style={styles.deleteBtn}
-      >
-        <CareIcon name="trash" size={18} color="#fff" />
-        <Text style={styles.deleteText}>Удалить</Text>
-      </Pressable>
-      </Animated.View>
-      <Animated.View style={{ transform: [{ translateX: x }], backgroundColor: colors.card }} {...pan.panHandlers}>
-        {children}
-      </Animated.View>
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   msg: { marginHorizontal: 8, fontSize: 12, fontWeight: '600', color: colors.accentText },
   monthRow: { marginTop: 4, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
@@ -245,8 +187,8 @@ const styles = StyleSheet.create({
   total: { fontWeight: '200', color: colors.text },
   totalUnit: { fontSize: 22, fontWeight: '300', color: colors.textMuted },
   perKm: { textAlign: 'center', fontSize: 13, color: colors.textMuted },
-  chipsScroll: { marginTop: 6, marginHorizontal: -16, flexGrow: 0 },
-  chips: { paddingHorizontal: 16, gap: 8 },
+  // Категории переносятся на новую строку: горизонтальный свайп занят листанием страниц.
+  chips: { marginTop: 6, flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   chip: {
     height: 36,
     flexDirection: 'row',
@@ -263,25 +205,11 @@ const styles = StyleSheet.create({
   chipTextOn: { color: colors.bg, fontWeight: '800' },
   dayTitle: { marginTop: 6, marginHorizontal: 8, fontSize: 12, fontWeight: '700', letterSpacing: 1, color: colors.textMuted },
   dayCard: { borderRadius: 22, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, paddingVertical: 2, overflow: 'hidden' },
-  swipe: { position: 'relative', marginHorizontal: 0 },
   rowLine: { borderBottomWidth: 1, borderBottomColor: colors.border },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, paddingHorizontal: 16 },
   rowTitle: { fontSize: 15, fontWeight: '700', color: colors.text },
   rowSub: { fontSize: 12, color: colors.textMuted },
   amount: { fontSize: 16, fontWeight: '700', color: colors.text },
   km: { fontSize: 11, color: colors.textDim },
-  deleteZone: {
-    position: 'absolute',
-    right: 0,
-    top: 0,
-    bottom: 0,
-    width: 88,
-    backgroundColor: colors.accentText,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 2,
-  },
-  deleteBtn: { flex: 1, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center', gap: 2 },
-  deleteText: { fontSize: 11, fontWeight: '700', color: '#fff' },
   empty: { marginTop: 8, marginHorizontal: 8, fontSize: 14, lineHeight: 20, color: colors.textMuted, textAlign: 'center' },
 });

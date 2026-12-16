@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { LinkProps } from '../components/DashHeader';
-import { DashNav, DashOption } from '../components/ui/DashNav';
+import { PagerPage, SwipePager } from '../components/ui/SwipePager';
 import { TabBar, TabDef } from '../components/ui/TabBar';
 import { useObd } from '../hooks/useObd';
 import { ObdSnapshot } from '../services/obdPoller';
@@ -23,8 +23,8 @@ const TABS: TabDef<TabKey>[] = [
   { key: 'diag', label: 'Диагностика', icon: 'engine' },
 ];
 
-/** Разделы «Приборки» — переключатель внизу, над нижней панелью. */
-const DASH: DashOption<DashKey>[] = [
+/** Разделы «Приборки» — листаются свайпом, точки над нижней панелью. */
+const DASH: PagerPage<DashKey>[] = [
   { key: 'main', label: 'Езда' },
   { key: 'tires', label: 'Шины' },
   { key: 'engine', label: 'Двигатель' },
@@ -61,22 +61,16 @@ export default function DashboardScreen() {
   };
 
   const page = (key: TabKey) => [styles.page, tab !== key && styles.hidden];
-  const sub = (key: DashKey) => [styles.page, dash !== key && styles.hidden];
   const linkReady = obd.demo || obd.status === 'connected';
 
   return (
     <View style={styles.root}>
       <View style={page('dash')}>
-        <View style={sub('main')}>
+        <SwipePager pages={DASH} value={dash} onChange={setDash} active={tab === 'dash'} hintKey="mazda3obd.dashSwipeHint.v1" a11yLabel="Разделы приборки">
           <MainScreen snapshot={s} active={tab === 'dash' && dash === 'main'} {...link} />
-        </View>
-        <View style={sub('tires')}>
           <TiresScreen snapshot={s} {...link} />
-        </View>
-        <View style={sub('engine')}>
           <EngineScreen snapshot={s} active={tab === 'dash' && dash === 'engine'} {...link} />
-        </View>
-        <DashNav options={DASH} value={dash} onChange={setDash} />
+        </SwipePager>
       </View>
       <View style={page('trips')}>
         <TripsScreen snapshot={s} active={tab === 'trips'} onResetTrip={() => void obd.resetTrip()} onResetAll={() => void obd.resetAll()} />

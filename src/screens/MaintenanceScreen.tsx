@@ -4,15 +4,18 @@
  */
 import React, { useEffect, useState } from 'react';
 import { AppState } from 'react-native';
+import { SwipePager } from '../components/ui/SwipePager';
 import { useMaintenanceStore } from '../store/maintenanceStore';
 import { checkPolicyReminders } from '../utils/policyReminders';
-import { CareNav, CarePage } from './care/CareUi';
+import { CareNav, CarePage, PAGES } from './care/CareUi';
 import { ExpenseSheet, ExpenseTarget } from './care/ExpenseSheet';
 import { ExpensesPage } from './care/ExpensesPage';
 import { ItemSheet, ItemTarget, OdometerSheet } from './care/ItemSheet';
 import { OverviewPage } from './care/OverviewPage';
 import { PolicySheet, PolicyTarget } from './care/PolicySheet';
 import { ServicePage } from './care/ServicePage';
+
+const SWIPE_HINT_KEY = 'mazda3obd.careSwipeHint.v1';
 
 export function MaintenanceScreen({ active = true }: { active?: boolean }) {
   const [page, setPage] = useState<CarePage>('overview');
@@ -33,26 +36,24 @@ export function MaintenanceScreen({ active = true }: { active?: boolean }) {
 
   return (
     <>
-      {page === 'overview' ? (
+      <SwipePager pages={PAGES} value={page} onChange={setPage} active={active} hintKey={SWIPE_HINT_KEY} a11yLabel="Разделы ухода">
         <OverviewPage
-          active={active}
+          active={active && page === 'overview'}
           onMileage={() => setOdoOpen(true)}
           onEditPolicy={() => setPolicy({ mode: 'edit' })}
           onRenewPolicy={() => setPolicy({ mode: 'renew' })}
           onOpenExpense={(e) => setExpense({ mode: 'edit', expense: e })}
           onGo={setPage}
         />
-      ) : page === 'expenses' ? (
         <ExpensesPage onOpenExpense={(e) => setExpense({ mode: 'edit', expense: e })} />
-      ) : (
         <ServicePage
           onMileage={() => setOdoOpen(true)}
           onEditItem={(it) => setItem({ mode: 'edit', item: it })}
           onAddItem={() => setItem({ mode: 'add' })}
           onReplaced={(it) => setExpense({ mode: 'new', category: 'service', itemIds: [it.id] })}
         />
-      )}
-      <CareNav value={page} onChange={setPage} onAdd={() => setExpense({ mode: 'new', category: page === 'service' ? 'service' : 'fuel' })} />
+      </SwipePager>
+      <CareNav onAdd={() => setExpense({ mode: 'new', category: page === 'service' ? 'service' : 'fuel' })} />
       <ExpenseSheet target={expense} onClose={() => setExpense(null)} />
       <ItemSheet target={item} onClose={() => setItem(null)} />
       <OdometerSheet visible={odoOpen} onClose={() => setOdoOpen(false)} />
@@ -60,3 +61,4 @@ export function MaintenanceScreen({ active = true }: { active?: boolean }) {
     </>
   );
 }
+

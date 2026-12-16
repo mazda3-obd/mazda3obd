@@ -17,7 +17,7 @@ import {
   ViewStyle,
 } from 'react-native';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
-import { blur, useNavInsets } from '../../components/ui/Screen';
+import { useNavInsets } from '../../components/ui/Screen';
 import { Category, CATEGORY, parseIsoDate, toIsoDate, useMaintenanceStore } from '../../store/maintenanceStore';
 import { colors, num } from '../../theme';
 import { fmtNum } from '../../utils/format';
@@ -553,41 +553,24 @@ export const FormError = ({ text }: { text?: string }) => (text ? <Text style={s
 
 export type CarePage = 'overview' | 'expenses' | 'service';
 
-const PAGES: { key: CarePage; label: string }[] = [
+export const PAGES: { key: CarePage; label: string }[] = [
   { key: 'overview', label: 'Обзор' },
   { key: 'expenses', label: 'Расходы' },
   { key: 'service', label: 'ТО' },
 ];
 
-export function CareNav({ value, onChange, onAdd }: { value: CarePage; onChange: (p: CarePage) => void; onAdd: () => void }) {
+/** Красная «+» справа над нижней панелью; точки страниц рисует SwipePager. */
+export function CareNav({ onAdd }: { onAdd: () => void }) {
   const nav = useNavInsets();
   return (
-    <>
-      <View style={[styles.nav, blur(20), { bottom: nav.dashBottom }]} accessibilityRole="tablist" accessibilityLabel="Разделы ухода">
-        {PAGES.map((p) => {
-          const on = p.key === value;
-          return (
-            <Pressable
-              key={p.key}
-              onPress={() => onChange(p.key)}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: on }}
-              style={[styles.navSeg, on && { backgroundColor: colors.text }]}
-            >
-              <Text style={[styles.navText, { color: on ? colors.bg : colors.textSecondary, fontWeight: on ? '800' : '700' }]}>{p.label}</Text>
-            </Pressable>
-          );
-        })}
-      </View>
-      <Pressable
-        onPress={onAdd}
-        accessibilityRole="button"
-        accessibilityLabel="Добавить расход"
-        style={({ pressed }) => [styles.fab, { bottom: nav.dashBottom }, pressed && { opacity: 0.85 }]}
-      >
-        <CareIcon name="plus" size={24} color="#FFFFFF" strokeWidth={2.4} />
-      </Pressable>
-    </>
+    <Pressable
+      onPress={onAdd}
+      accessibilityRole="button"
+      accessibilityLabel="Добавить расход"
+      style={({ pressed }) => [styles.fab, { bottom: nav.dashBottom }, pressed && { opacity: 0.85 }]}
+    >
+      <CareIcon name="plus" size={24} color="#FFFFFF" strokeWidth={2.4} />
+    </Pressable>
   );
 }
 
@@ -721,19 +704,6 @@ const styles = StyleSheet.create({
   },
   ghostText: { fontSize: 13, fontWeight: '700', color: colors.text },
   formError: { fontSize: 12, fontWeight: '600', color: colors.accentText },
-  nav: {
-    position: 'absolute',
-    left: 16,
-    right: 84,
-    padding: 4,
-    flexDirection: 'row',
-    borderRadius: 24,
-    backgroundColor: colors.glass,
-    borderWidth: 1,
-    borderColor: colors.borderStrong,
-  },
-  navSeg: { flex: 1, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
-  navText: { fontSize: 13 },
   fab: {
     position: 'absolute',
     right: 16,

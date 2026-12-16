@@ -5,6 +5,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, Text, View, ViewStyle } from 'react-native';
 import {
+  expenseTitle,
   Category,
   CATEGORIES,
   CATEGORY,
@@ -23,6 +24,7 @@ import {
 } from '../../store/maintenanceStore';
 import { useTripStore } from '../../store/tripStore';
 import { colors, num } from '../../theme';
+import { confirmAction } from '../../utils/confirm';
 import { deleteReceiptPhoto, pickReceiptPhoto, receiptPhotoUrl } from '../../utils/receiptPhotos';
 import {
   AmountHero,
@@ -36,6 +38,7 @@ import {
   FormError,
   numText,
   parseNum,
+  GhostButton,
   PrimaryButton,
   Segment,
   fmtMoney,
@@ -307,6 +310,17 @@ export function ExpenseSheet({ target, onClose }: { target: ExpenseTarget; onClo
     onClose();
   };
 
+  const remove = () => {
+    if (!editing) return;
+    const e = editing;
+    confirmAction('Удалить запись?', `${expenseTitle(e, useMaintenanceStore.getState().items)} · ${fmtMoney(e.amount)} ₴ от ${e.date.split('-').reverse().join('.')}`, 'Удалить', () => {
+      void deleteReceiptPhoto(e.receiptPhotoUri);
+      if (photo && photo !== e.receiptPhotoUri) void deleteReceiptPhoto(photo);
+      useMaintenanceStore.getState().removeExpense(e.id);
+      onClose();
+    });
+  };
+
   const title = editing ? 'Запись' : 'Новая запись';
   const saveLabel = amount > 0 ? `Сохранить · ${fmtMoney(amount)} ₴` : 'Сохранить';
 
@@ -488,6 +502,7 @@ export function ExpenseSheet({ target, onClose }: { target: ExpenseTarget; onClo
 
       <Field label="Заметка" value={note} onChange={setNote} placeholder={category === 'wash' ? 'Комплекс, кузов + салон' : undefined} />
       <FormError text={error} />
+      {editing ? <GhostButton label="Удалить запись" icon="trash" color={colors.accentText} onPress={remove} style={{ marginTop: 4 }} /> : null}
     </BottomSheet>
   );
 }
