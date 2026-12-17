@@ -23,6 +23,22 @@ export function rangeKm(fuel: ObdSnapshot['fuel']): number | undefined {
   return fuel.rangeKm ?? rangeKmFrom(fuel.levelL, fuel.rangeAvgL100);
 }
 
+/**
+ * Полоска заряда АКБ под напряжением бортсети. Двигатель заглушен: заряд по напряжению покоя
+ * свинцово-кислотной АКБ, 11.8 V — 0 %, 12.7 V — 100 %. Двигатель работает: генератор заряжает
+ * (13.2–15.0 V — норма, полная полоска), ниже — не заряжает, выше — перезаряд.
+ */
+export function batteryMeter(v: number, running: boolean): { pct: number; color: string; text: string } {
+  if (running || v >= 13.2) {
+    if (v > 15.0) return { pct: 1, color: colors.accentText, text: 'перезаряд' };
+    if (v < 13.2) return { pct: Math.max(0, Math.min(1, (v - 11.8) / 0.9)), color: colors.warning, text: 'генератор не заряжает' };
+    return { pct: 1, color: colors.ok, text: 'идёт зарядка' };
+  }
+  const pct = Math.max(0, Math.min(1, (v - 11.8) / 0.9));
+  const color = v < 12.0 ? colors.accentText : v < 12.4 ? colors.warning : colors.ok;
+  return { pct, color, text: `заряд около ${Math.round(pct * 100)} процентов` };
+}
+
 function GearValue({ gear, tcc }: { gear?: string; tcc: boolean }) {
   if (!gear) return <>—</>;
   return (
@@ -106,7 +122,12 @@ export function MainScreen(p: Props) {
           a11y={`Передача ${s.gear ? (/^[1-6]$/.test(s.gear) ? `D${s.gear}` : s.gear) : 'нет данных'}${s.tcc === 'LOCKED' ? ', гидротрансформатор заблокирован' : ''}`}
         />
         <Tile label="Скорость" value={s.values.speed !== undefined ? fmt(s.values.speed) : undefined} unit="км/ч" />
-        <Tile label="Бортсеть" value={s.voltage !== undefined ? `${fmt(s.voltage, 1)} V` : undefined} />
+        <Tile
+          label="Бортсеть"
+          value={s.voltage !== undefined ? `${fmt(s.voltage, 1)} V` : undefined}
+          meter={s.voltage !== undefined ? batteryMeter(s.voltage, (s.values.rpm ?? 0) > 300) : undefined}
+          a11y={s.voltage !== undefined ? `Бортсеть ${fmt(s.voltage, 1)} вольт, ${batteryMeter(s.voltage, (s.values.rpm ?? 0) > 300).text}` : 'Бортсеть: нет данных'}
+        />
       </Tiles>
       <View style={styles.awdLine} accessible accessibilityLabel={`i-ACTIV AWD: ток соленоида ${fmt(awd.currentA, 2)} ампера, муфта ${fmt(awd.oilTempC)} градусов${awd.overheat ? ', перегрев' : ''}`}>
         <Text style={styles.awdTitle}>I-ACTIV AWD</Text>

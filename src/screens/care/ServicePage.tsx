@@ -203,7 +203,7 @@ function BackupCard() {
     <View style={styles.card}>
       <Text style={styles.plaque}>
         Расходы, расходники, полисы и журнал поездок хранятся только в этом браузере. Сохраните копию в файл (например, в «Файлы» или iCloud),
-        чтобы не потерять их при очистке браузера или смене телефона. Фото чеков в копию не входят.
+        чтобы не потерять их при очистке браузера или смене телефона.
       </Text>
       <View style={{ flexDirection: 'row', gap: 10 }}>
         <Button label="Экспорт" onPress={() => void exportFile()} style={styles.roundBtn} a11y="Экспорт данных в файл" />

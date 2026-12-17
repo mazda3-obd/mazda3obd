@@ -166,11 +166,35 @@ export function Tiles({ children, style }: { children: React.ReactNode; style?: 
 }
 
 /** Плитка 64 pt: подпись 11 / 600, значение 16 / 600; без значения — «—» textDim. */
-export function Tile({ label, value, unit, color, a11y }: { label: string; value?: React.ReactNode; unit?: string; color?: string; a11y?: string }) {
+export function Tile({
+  label,
+  value,
+  unit,
+  color,
+  a11y,
+  meter,
+}: {
+  label: string;
+  value?: React.ReactNode;
+  unit?: string;
+  color?: string;
+  a11y?: string;
+  /** Тонкая полоска внизу плитки (0…1), например заряд аккумулятора. */
+  meter?: { pct: number; color: string };
+}) {
   const empty = value === undefined || value === '—';
   return (
     <View style={styles.tile} accessible accessibilityLabel={a11y ?? `${label}: ${empty ? 'нет данных' : `${typeof value === 'string' ? value : ''} ${unit ?? ''}`}`}>
-      <Text style={styles.tileLabel} numberOfLines={1}>{label}</Text>
+      {meter && !empty ? (
+        <View style={styles.tileHead}>
+          <Text style={[styles.tileLabel, { flexShrink: 1 }]} numberOfLines={1}>{label}</Text>
+          <View style={styles.meterTrack} pointerEvents="none">
+            <View style={[styles.meterFill, { width: `${Math.round(clamp01(meter.pct) * 100)}%`, backgroundColor: meter.color, shadowColor: meter.color }]} />
+          </View>
+        </View>
+      ) : (
+        <Text style={styles.tileLabel} numberOfLines={1}>{label}</Text>
+      )}
       <Text style={[styles.tileValue, num, { color: empty ? colors.textDim : color ?? colors.text }]} numberOfLines={1}>
         {empty ? '—' : value}
         {!empty && unit ? <Text style={styles.tileUnit}> {unit}</Text> : null}
@@ -354,6 +378,9 @@ const styles = StyleSheet.create({
   tileLabel: { fontSize: 11, fontWeight: '600', color: colors.textMuted },
   tileValue: { fontSize: 16, fontWeight: '600' },
   tileUnit: { fontSize: 11, fontWeight: '600', color: colors.textMuted },
+  tileHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  meterTrack: { flex: 1, maxWidth: 44, marginLeft: 'auto', height: 5, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.12)' },
+  meterFill: { height: 5, borderRadius: 3, shadowOpacity: 0.8, shadowRadius: 4, shadowOffset: { width: 0, height: 0 } },
 
   capsule: {
     height: 40,
