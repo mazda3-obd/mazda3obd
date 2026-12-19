@@ -34,6 +34,8 @@ export interface ActiveTrip {
   maxSpeedKmh: number;
   maxTransmissionTempC: number | null;
   maxAwdRearPercent: number | null;
+  /** Последний известный одометр в поездке. */
+  lastOdometerKm?: number;
   /** Поездка из демо-симулятора: показывается вживую, но в журнал не сохраняется. */
   demo?: boolean;
 }
@@ -46,6 +48,8 @@ export interface TripSample {
   fuelLh?: number;
   atfTempC?: number;
   awdRearPct?: number;
+  /** Пробег по одометру (01A6) — чтобы досчитать путь за паузу опроса. */
+  odometerKm?: number;
   /** Снимок из демо-симулятора. */
   demo?: boolean;
 }
@@ -145,17 +149,26 @@ interface TripState {
   checkStale(now: number): void;
   /** Завершить поездку вручную или по правилу. Возвращает сохранённую запись, если она прошла фильтр. */
   finishTrip(endTime?: number): TripRecord | null;
+  /** Опрос ставится на паузу (журнал датчиков, диагностика): поездка не закрывается за отсутствием данных. */
+  suspend(): void;
+  /** Опрос снова идёт: поездка продолжается, путь за паузу берётся по одометру. */
+  resumeAfterSuspend(): void;
   clearHistory(): void;
 }
 
 /** Счётчики порогов держим вне состояния: они меняются на каждом снимке и не нужны UI. */
 let rpmAboveSince: number | null = null;
 let rpmZeroSince: number | null = null;
+/** Опрос на паузе с этого момента / снова идёт с этого момента (см. suspend). */
+let suspendedAt: number | null = null;
+let resumedAt: number | null = null;
 
 /** Только для тестов. */
 export function __resetDetectors() {
   rpmAboveSince = null;
   rpmZeroSince = null;
+  suspendedAt = null;
+  resumedAt = null;
 }
 
 export const useTripStore = create<TripState>()(
@@ -172,6 +185,25 @@ export const useTripStore = create<TripState>()(
       ingest(sample) {
         const { active } = get();
         const s = isValidAtfTemp(sample.atfTempC) ? sample : { ...sample, atfTempC: undefined };
+
+        // Первый снимок после паузы опроса (журнал датчиков, диагностика): поездка продолжается.
+        // Скорость за паузу неизвестна — путь берётся по разнице одометра, если блок его отдаёт.
+        if (active && resumedAt !== null && !!active.demo === !!s.demo && s.t - resumedAt < TRIP_RULES.noDataMs) {
+          const odoGap =
+            s.odometerKm !== undefined && active.lastOdometerKm !== undefined ? s.odometerKm - active.lastOdometerKm : undefined;
+          set({
+            active: {
+              ...active,
+              lastIntegrateAt: s.t,
+              lastDataAt: s.t,
+              distanceKm: active.distanceKm + (odoGap !== undefined && odoGap > 0 && odoGap < 300 ? odoGap : 0),
+              lastOdometerKm: s.odometerKm ?? active.lastOdometerKm,
+            },
+          });
+          resumedAt = null;
+          return;
+        }
+        resumedAt = null;
 
         // Восстановление после перезапуска / долгого обрыва: закрываем «зависшую» поездку.
         // Смена источника (демо ↔ машина) тоже закрывает текущую: демо-поездка при этом отбрасывается.
@@ -203,6 +235,7 @@ export const useTripStore = create<TripState>()(
               maxSpeedKmh: s.speedKmh ?? 0,
               maxTransmissionTempC: s.atfTempC ?? null,
               maxAwdRearPercent: s.awdRearPct ?? null,
+              ...(s.odometerKm !== undefined ? { lastOdometerKm: s.odometerKm } : {}),
               ...(s.demo ? { demo: true } : {}),
             },
           });
@@ -226,6 +259,7 @@ export const useTripStore = create<TripState>()(
         if (dt < TRIP_RULES.integrateStepMs) {
           // между шагами только отмечаем, что данные идут (без set — UI не перерисовывается)
           active.lastDataAt = s.t;
+          if (s.odometerKm !== undefined) active.lastOdometerKm = s.odometerKm;
           return;
         }
         const dtH = Math.min(dt, TRIP_RULES.maxIntegrateGapMs) / 3_600_000;
@@ -241,13 +275,26 @@ export const useTripStore = create<TripState>()(
             maxSpeedKmh: Math.max(active.maxSpeedKmh, speed),
             maxTransmissionTempC: maxOpt(active.maxTransmissionTempC, s.atfTempC),
             maxAwdRearPercent: maxOpt(active.maxAwdRearPercent, s.awdRearPct),
+            lastOdometerKm: s.odometerKm ?? active.lastOdometerKm,
           },
         });
       },
 
       checkStale(now) {
         const { active } = get();
+        if (suspendedAt !== null) return;
         if (active && now - active.lastDataAt > TRIP_RULES.noDataMs) get().finishTrip(active.lastDataAt);
+      },
+
+      suspend() {
+        suspendedAt = Date.now();
+        resumedAt = null;
+      },
+
+      resumeAfterSuspend() {
+        if (suspendedAt === null) return;
+        suspendedAt = null;
+        resumedAt = Date.now();
       },
 
       finishTrip(endTime) {

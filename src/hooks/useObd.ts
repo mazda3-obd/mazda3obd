@@ -97,6 +97,7 @@ function feedTripLog(s: ObdSnapshot, demo: boolean) {
     fuelLh: s.fuel.instant?.litersPerHour,
     atfTempC: s.values.atfTemp,
     awdRearPct: s.awd.rearPct,
+    odometerKm: s.odometerKm,
     demo,
   });
 }
@@ -278,11 +279,14 @@ export function useObd() {
     if (!p || !t || !t.isConnected()) throw new Error('Адаптер не подключён. Подключитесь или включите Демо.');
     if (exclusiveRef.current) throw new Error('Диагностика уже выполняется');
     exclusiveRef.current = true;
+    // Журнал датчиков идёт минутами: поездка на это время не закрывается, путь досчитается по одометру.
+    useTripStore.getState().suspend();
     try {
       await p.pause();
       return await fn(t, t instanceof MockObdService);
     } finally {
       p.resume();
+      useTripStore.getState().resumeAfterSuspend();
       exclusiveRef.current = false;
     }
   }, []);

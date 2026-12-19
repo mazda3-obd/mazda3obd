@@ -164,6 +164,13 @@ export class MockObdService implements ObdTransport {
     if (c.startsWith('1902')) return this.udsDtc(c);
     const sup = this.supportedPids(c);
     if (sup !== undefined) return sup;
+    if (c === '1003' || c === '1001') {
+      // Смена диагностической сессии: отвечают те же блоки, что и на Tester Present.
+      const alive = ['PCM', 'TCM', 'AWD', 'IC'].includes(this.header) || this.rawTx === ABS_TX;
+      if (!alive) return 'NO DATA';
+      const data = [0x50, parseInt(c.slice(2), 16), 0x00, 0x32, 0x01, 0xf4];
+      return (this.headers ? this.isoTp(rxFor(this.rawTx), data) : this.isoTp('', data)).join('\r');
+    }
     if (c === '3E00') {
       // Tester Present: отвечают двигатель, АКПП, AWD, приборка и ABS.
       const alive = ['PCM', 'TCM', 'AWD', 'IC'].includes(this.header) || this.rawTx === ABS_TX;
@@ -313,7 +320,7 @@ export class MockObdService implements ObdTransport {
       case 'coolant': return hex(s.coolant + 40);
       case 'iat': return hex(s.iat + 40);
       case 'fuelLevel': return hex((s.fuelPct * 255) / 100);
-      case 'oilTemp': return hex(s.oil + 40);
+      case 'oilTemp': return hex(Math.round((s.oil + 40) * 100), 2);
       case 'atfTemp': return hex(Math.round(s.atf * 10) & 0xffff, 2);
       case 'runtime': return hex(Math.floor(s.runtime), 2);
       // Рампа GDI: ~134 бар на холостых, до ~200 под нагрузкой; LTFT около −3 %.

@@ -221,7 +221,9 @@ export const PIDS: PidDef[] = [
   { key: 'fuelLevel', label: 'Топливо', ecu: 'BROADCAST', command: '012F', bytes: 1, unit: '%', rate: 'slow', decode: (d) => (A(d) * 100) / 255 },
 
   // ── PCM / TCM (UDS Mode 22) ──
-  { key: 'oilTemp', label: 'Масло ДВС', ecu: 'PCM', command: '221310', bytes: 1, unit: '°C', rate: 'medium', decode: (d) => A(d) - 40 },
+  // Масло ДВС: (A*256+B)/100 − 40. Журналы 15–19.12.2026: 10 E8 → 3.3 °C, 12 1D → 6.4 °C (холодный пуск, ОЖ 17–19 °C),
+  // 23 62 → 50.6 °C (ОЖ 60 °C). Прежняя формула A − 40 давала −24…−5 °C.
+  { key: 'oilTemp', label: 'Масло ДВС', ecu: 'PCM', command: '221310', bytes: 2, unit: '°C', rate: 'medium', decode: (d) => AB(d) / 100 - 40 },
   { key: 'atfTemp', label: 'Масло АКПП', ecu: 'TCM', fallbackEcu: 'PCM', command: '221E1C', bytes: 2, unit: '°C', rate: 'medium', decode: decodeAtfTemp, valid: isValidAtfTemp },
   { key: 'gearRaw', label: 'Передача', ecu: 'TCM', fallbackEcu: 'PCM', command: '221E12', bytes: 1, unit: '', rate: 'fast', decode: A },
   // TCC отдаёт блок двигателя (7E0 → 62 1E 1F …), АКПП отвечает отказом.

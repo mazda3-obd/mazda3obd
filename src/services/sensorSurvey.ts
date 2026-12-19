@@ -5,7 +5,7 @@
  * Только чтение: Mode 01 (поддерживаемые PID и их значения), UDS 3E 00 (блок на связи),
  * UDS 22 (чтение DID). Ничего не пишет и не стирает. VIN и серийные номера не читаются.
  */
-import { AWD_PROBE_PIDS, ECUS, PIDS, rxFor } from '../config/mazdaPids';
+import { AWD_PROBE_PIDS, ECUS, ELM_INIT_SEQUENCE, PIDS, rxFor } from '../config/mazdaPids';
 import { UDS_MODULES } from '../config/udsModules';
 import { collectByEcu } from './dtcService';
 import { cleanLines, parseVoltage } from './obdParser';
@@ -54,20 +54,26 @@ export interface SweepSummary {
 export const SENSOR_LOG_KEY = 'mazda3obd.sensorLog.v1';
 
 const TIMEOUT_MS = 2_500;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const did = (n: number) => '22' + n.toString(16).toUpperCase().padStart(4, '0');
 /** Диапазон DID [from, to] включительно. */
 export const didRange = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => did(from + i));
 
 /**
- * Переборы для поиска PID блоков Mazda BP (BEMD / BDGF). 221E00–221EFF у АКПП и AWD уже снят
- * (дамп 15.12.2026), поэтому здесь новые диапазоны: AWD — 0200–03FF и 2000–23FF,
- * приборка и BCM — 2A00–2BFF и 0200–02FF (давление и температура шин TPMS).
+ * Переборы для поиска PID блоков Mazda BP (BEMD / BDGF). Уже сняты и пусты (кроме служебного 220202):
+ * 221E00–221EFF у АКПП и AWD (15.12.2026); 220200–2203FF и 222000–2223FF у AWD, 220200–2202FF и
+ * 222A00–222BFF у приборки и BCM (19.12.2026). Здесь — следующие диапазоны.
  */
 export const SWEEPS: Record<string, [number, number][]> = {
-  [ECUS.AWD.tx]: [[0x0200, 0x03ff], [0x2000, 0x23ff]],
-  [ECUS.IC.tx]: [[0x2a00, 0x2bff], [0x0200, 0x02ff]],
-  '726': [[0x2a00, 0x2bff], [0x0200, 0x02ff]],
+  [ECUS.AWD.tx]: [[0x1100, 0x13ff], [0x2400, 0x26ff]],
+  [ECUS.IC.tx]: [[0x2400, 0x29ff], [0x2c00, 0x2fff]],
+  '726': [[0x2400, 0x29ff], [0x2c00, 0x2fff]],
 };
+/**
+ * Блоки, у которых перед чтением DID открывается расширенная диагностическая сессия (10 03):
+ * часть DID у блоков Mazda закрыта в сессии по умолчанию. Только чтение; в конце — возврат 10 01.
+ */
+export const EXTENDED_SESSION_TX = new Set<string>([ECUS.AWD.tx, ECUS.IC.tx, '726']);
 /** Столько тишины подряд — блок перестал отвечать, перебор этого диапазона прерывается. */
 const SWEEP_SILENCE_LIMIT = 8;
 const sweepSize = (tx: string) => (SWEEPS[tx] ?? []).reduce((n, [a, b]) => n + b - a + 1, 0);
@@ -137,7 +143,7 @@ export function parseSupported(payload: number[], base: number): number[] {
 
 /**
  * Обход. Транспорт должен быть свободен (фоновый опрос на паузе).
- * В конце адаптер возвращается в режим опроса: ATFCSM 0, ATH0, ATSH 7DF, ATCRA.
+ * В начале адаптер сбрасывается (ATPC, ATZ и настройки подключения); в конце возвращается в режим опроса.
  */
 export async function runSensorSurvey(
   t: ObdTransport,
@@ -150,7 +156,7 @@ export async function runSensorSurvey(
   const sweeps: SweepSummary[] = [];
   const modules = surveyModules();
   // Оценка объёма для прогресса: адаптер + карта PID + значения + блоки.
-  let total = 4 + 8 + 40 + modules.reduce((n, m) => n + 1 + ID_DIDS.length + m.dids.length + sweepSize(m.tx), 0);
+  let total = 4 + 8 + 40 + modules.reduce((n, m) => n + 1 + ID_DIDS.length + m.dids.length + sweepSize(m.tx) + (EXTENDED_SESSION_TX.has(m.tx) ? 2 : 0), 0);
   let done = 0;
   const step = (label: string) => opts.onProgress?.(Math.min(++done, total), total, label);
 
@@ -174,7 +180,10 @@ export async function runSensorSurvey(
   };
 
   try {
-    // ── Адаптер ──
+    // ── Адаптер: полный сброс, чтобы хвосты прошлых ответов не сдвигали новые ──
+    await t.send('ATPC').catch(() => undefined);
+    await sleep(200);
+    for (const step of ELM_INIT_SEQUENCE) await t.send(step.cmd, step.timeoutMs).catch(() => undefined);
     for (const c of ['ATI', 'AT@1', 'ATDP']) await ask('adapter', '-', c);
     const rv = await ask('adapter', '-', 'ATRV');
     const voltage = parseVoltage(rv.raw);
@@ -226,10 +235,12 @@ export async function runSensorSurvey(
       const responded = [tp, ...ids].some((e) => e.status === 'ok' || e.status === 'negative');
       if (!responded) {
         // Блок молчит — остальные запросы к нему только тратят время.
-        total -= m.dids.length + sweepSize(m.tx);
+        total -= m.dids.length + sweepSize(m.tx) + (EXTENDED_SESSION_TX.has(m.tx) ? 2 : 0);
         continue;
       }
       alive.add(m.rx);
+      const extended = EXTENDED_SESSION_TX.has(m.tx);
+      if (extended) await ask('uds', m.tx, '1003', `${m.name}: расширенная сессия`, m.rx);
       const known = (cmd: string) => PIDS.find((p) => p.command === cmd)?.label;
       for (const d of m.dids) await ask('uds', m.tx, d, `${m.name}: ${known(d) ?? 'кандидат'}`, m.rx);
       for (const r of SWEEPS[m.tx] ?? []) {
@@ -271,11 +282,14 @@ export async function runSensorSurvey(
           }
         }
       }
+      if (extended) await ask('uds', m.tx, '1001', `${m.name}: обычная сессия`, m.rx);
     }
     return { startedAt, finishedAt: Date.now(), demo: !!opts.demo, voltage, supported01, aliveModules: [...alive], sweeps, entries };
   } finally {
     if (t.isConnected()) {
-      for (const c of ['ATFCSM 0', 'ATH0', 'ATSH 7DF', 'ATCRA']) await t.send(c).catch(() => undefined);
+      // Настройки как после подключения (сброс в начале их стёр), затем заголовок опроса.
+      for (const step of ELM_INIT_SEQUENCE) if (step.cmd !== 'ATZ') await t.send(step.cmd, step.timeoutMs).catch(() => undefined);
+      for (const c of ['ATFCSM 0', 'ATSH 7DF', 'ATCRA']) await t.send(c).catch(() => undefined);
     }
   }
 }
