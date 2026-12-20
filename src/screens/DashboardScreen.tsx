@@ -3,6 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import { LinkProps } from '../components/DashHeader';
 import { PagerPage, SwipePager } from '../components/ui/SwipePager';
 import { TabBar, TabDef } from '../components/ui/TabBar';
+import { useKeepAwake } from '../hooks/useKeepAwake';
 import { useObd } from '../hooks/useObd';
 import { ObdSnapshot } from '../services/obdPoller';
 import { colors } from '../theme';
@@ -48,6 +49,8 @@ export default function DashboardScreen() {
   const [tab, setTab] = useState<TabKey>('dash');
   const [dash, setDash] = useState<DashKey>('main');
   const s = obd.snapshot ?? obd.savedSnapshot ?? EMPTY;
+  // Экран не гаснет, пока сайт открыт (в машине телефон лежит на держателе).
+  useKeepAwake();
 
   const link: LinkProps = {
     status: obd.status,
