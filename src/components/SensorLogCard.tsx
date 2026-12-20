@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
-import { runSensorSurvey, SENSOR_LOG_KEY, surveyToText } from '../services/sensorSurvey';
+import { QUICK_TESTS, QuickTestId, runQuickTest, runSensorSurvey, SENSOR_LOG_KEY, SurveyReport, surveyToText } from '../services/sensorSurvey';
 import { ObdTransport } from '../services/transport';
 import { colors, num } from '../theme';
 import { shareTextFile } from '../utils/shareFile';
@@ -14,7 +14,11 @@ interface SavedLog {
   ok: number;
   total: number;
   alive: string[];
+  /** Быстрый тест блока; нет — общий тест. */
+  test?: QuickTestId;
 }
+
+const QUICK_IDS = Object.keys(QUICK_TESTS) as QuickTestId[];
 
 const stamp = (ts: number) => {
   const d = new Date(ts);
@@ -34,7 +38,7 @@ export function SensorLogCard({
   linkReady: boolean;
 }) {
   const [saved, setSaved] = useState<SavedLog>();
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<'all' | QuickTestId | false>(false);
   const [progress, setProgress] = useState<{ done: number; total: number; label: string }>();
   const [error, setError] = useState<string>();
 
@@ -48,12 +52,15 @@ export function SensorLogCard({
     });
   }, []);
 
-  const record = async () => {
-    setBusy(true);
+  const record = async (kind: 'all' | QuickTestId) => {
+    setBusy(kind);
     setError(undefined);
     setProgress(undefined);
     try {
-      const r = await runExclusive((t, demo) => runSensorSurvey(t, { demo, onProgress: (done, total, label) => setProgress({ done, total, label }) }));
+      const onProgress = (done: number, total: number, label: string) => setProgress({ done, total, label });
+      const r: SurveyReport = await runExclusive((t, demo) =>
+        kind === 'all' ? runSensorSurvey(t, { demo, onProgress }) : runQuickTest(t, kind, { demo, onProgress }),
+      );
       const uds = r.entries.filter((e) => e.section !== 'adapter');
       const log: SavedLog = {
         text: surveyToText(r),
@@ -62,6 +69,7 @@ export function SensorLogCard({
         ok: uds.filter((e) => e.status === 'ok').length,
         total: uds.length,
         alive: r.aliveModules,
+        ...(kind !== 'all' ? { test: kind } : {}),
       };
       setSaved(log);
       await storage.setItem(SENSOR_LOG_KEY, JSON.stringify(log));
@@ -77,7 +85,7 @@ export function SensorLogCard({
     if (!saved) return;
     setError(undefined);
     try {
-      await shareTextFile(`mazda3obd-sensors-${stamp(saved.startedAt)}.txt`, saved.text, 'text/plain');
+      await shareTextFile(`mazda3obd-sensors-${saved.test ? `${saved.test}-` : ''}${stamp(saved.startedAt)}.txt`, saved.text, 'text/plain');
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
@@ -89,9 +97,9 @@ export function SensorLogCard({
     <Panel>
       <SectionTitle>Журнал датчиков · временно</SectionTitle>
       <Text style={styles.help}>
-        Опрашивает всё, что машина отдаёт на чтение: стандартные PID, блоки двигателя, АКПП, AWD, приборки, ABS и других. Ничего не
-        записывает и не стирает. Зажигание включено (лучше — двигатель заведён), займёт около 5 минут. Потом нажмите «Экспорт» и пришлите
-        файл.
+        «Записать» опрашивает всё, что машина отдаёт на чтение: стандартные PID и блоки двигателя, АКПП, AWD, приборки, ABS и других —
+        около минуты. Тесты ниже перебирают параметры одного блока в расширенной сессии, 1–3 минуты каждый. Ничего не записывается и не
+        стирается. Двигатель заведён; потом «Экспорт» и пришлите файл.
       </Text>
 
       {busy && progress ? (
@@ -108,31 +116,50 @@ export function SensorLogCard({
       {saved && !busy ? (
         <Text style={[styles.summary, num]}>
           {new Date(saved.startedAt).toLocaleString('ru-RU')}
+          {saved.test ? ` · ${QUICK_TESTS[saved.test].title}` : ''}
           {saved.demo ? ' · демо' : ''} · ответили {saved.ok} из {saved.total} · блоки: {saved.alive.join(', ') || 'нет'}
         </Text>
       ) : null}
 
       <View style={styles.buttons}>
         <Pressable
-          onPress={() => void record()}
-          disabled={!linkReady || busy}
+          onPress={() => void record('all')}
+          disabled={!linkReady || !!busy}
           accessibilityRole="button"
           accessibilityLabel="Записать журнал датчиков"
-          accessibilityState={{ disabled: !linkReady || busy, busy }}
-          style={({ pressed }) => [styles.btn, styles.btnLight, pressed && { opacity: 0.85 }, (!linkReady || busy) && { opacity: 0.5 }]}
+          accessibilityState={{ disabled: !linkReady || !!busy, busy: busy === 'all' }}
+          style={({ pressed }) => [styles.btn, styles.btnLight, pressed && { opacity: 0.85 }, (!linkReady || !!busy) && { opacity: 0.5 }]}
         >
-          {busy ? <ActivityIndicator size="small" color={colors.bg} /> : null}
-          <Text style={[styles.btnText, { color: colors.bg, fontWeight: '800' }]}>{busy ? 'Запись…' : 'Записать'}</Text>
+          {busy === 'all' ? <ActivityIndicator size="small" color={colors.bg} /> : null}
+          <Text style={[styles.btnText, { color: colors.bg, fontWeight: '800' }]}>{busy === 'all' ? 'Запись…' : 'Записать'}</Text>
         </Pressable>
         <Pressable
           onPress={() => void exportLog()}
-          disabled={!saved || busy}
+          disabled={!saved || !!busy}
           accessibilityRole="button"
           accessibilityLabel="Экспорт журнала датчиков"
-          style={({ pressed }) => [styles.btn, styles.btnDark, pressed && { opacity: 0.8 }, (!saved || busy) && { opacity: 0.5 }]}
+          style={({ pressed }) => [styles.btn, styles.btnDark, pressed && { opacity: 0.8 }, (!saved || !!busy) && { opacity: 0.5 }]}
         >
           <Text style={styles.btnText}>Экспорт</Text>
         </Pressable>
+      </View>
+      <View style={styles.quick}>
+        {QUICK_IDS.map((id) => (
+          <Pressable
+            key={id}
+            onPress={() => void record(id)}
+            disabled={!linkReady || !!busy}
+            accessibilityRole="button"
+            accessibilityLabel={QUICK_TESTS[id].title}
+            accessibilityState={{ disabled: !linkReady || !!busy, busy: busy === id }}
+            style={({ pressed }) => [styles.quickBtn, pressed && { opacity: 0.8 }, (!linkReady || !!busy) && busy !== id && { opacity: 0.5 }]}
+          >
+            {busy === id ? <ActivityIndicator size="small" color={colors.text} /> : null}
+            <Text style={styles.quickText} numberOfLines={2}>
+              {QUICK_TESTS[id].title}
+            </Text>
+          </Pressable>
+        ))}
       </View>
       {error ? <Text style={styles.error}>{error}</Text> : null}
     </Panel>
@@ -147,6 +174,21 @@ const styles = StyleSheet.create({
   btnLight: { backgroundColor: colors.text },
   btnDark: { backgroundColor: colors.cardInner, borderWidth: 1, borderColor: colors.borderStrong },
   btnText: { fontSize: 14, fontWeight: '700', color: colors.text },
+  quick: { flexDirection: 'row', gap: 8 },
+  quickBtn: {
+    flex: 1,
+    minHeight: 44,
+    paddingHorizontal: 6,
+    borderRadius: 14,
+    flexDirection: 'row',
+    gap: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.cardInner,
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+  },
+  quickText: { fontSize: 12, fontWeight: '700', color: colors.text, textAlign: 'center' },
   track: { height: 6, borderRadius: 3, backgroundColor: colors.track, overflow: 'hidden' },
   fill: { height: '100%', borderRadius: 3, backgroundColor: colors.accentText },
   error: { fontSize: 12, fontWeight: '600', color: colors.accentText },

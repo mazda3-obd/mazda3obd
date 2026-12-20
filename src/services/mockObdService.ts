@@ -140,7 +140,9 @@ export class MockObdService implements ObdTransport {
     this.tick();
     // Имитация задержки BLE + шины CAN.
     await new Promise((r) => setTimeout(r, 12 + Math.random() * 18));
-    return this.respond(cmd.trim().toUpperCase().replace(/\s+/g, '')) + '\r\r>';
+    // «221100 1» — запрос с числом ожидаемых ответов (ELM327): число отбрасывается.
+    const c = cmd.trim().toUpperCase();
+    return this.respond((/^AT/.test(c) ? c : c.replace(/\s+[1-9]$/, '')).replace(/\s+/g, '')) + '\r\r>';
   }
 
   // ───────────── AT-команды и PID-ы ─────────────
