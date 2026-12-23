@@ -9,7 +9,8 @@ export async function shareTextFile(filename: string, content: string, mime = 't
   const file = typeof File !== 'undefined' ? new File([blob], filename, { type: mime }) : undefined;
   if (file && nav.canShare?.({ files: [file] })) {
     try {
-      await nav.share({ files: [file], title: filename });
+      // Только файл: title или text iOS при «Сохранить в Файлы» кладёт рядом отдельным текстовым файлом.
+      await nav.share({ files: [file] });
       return;
     } catch (e) {
       if ((e as Error).name === 'AbortError') return;
