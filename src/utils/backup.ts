@@ -19,11 +19,11 @@ import {
   Part,
   useMaintenanceStore,
 } from '../store/maintenanceStore';
-import { isValidAtfTemp } from '../config/mazdaPids';
+import { isValidAtfTemp, rescaleLegacyAtf } from '../config/mazdaPids';
 import { TRIP_RULES, TripRecord, useTripStore } from '../store/tripStore';
 
 export const BACKUP_APP = 'mazda3obd';
-export const BACKUP_VERSION = 3;
+export const BACKUP_VERSION = 4;
 
 export interface BackupData {
   app: typeof BACKUP_APP;
@@ -213,7 +213,9 @@ export function parseBackup(text: string): { ok: true; data: BackupData } | { ok
     expenses = linked.expenses;
     policies = linked.policies;
   }
-  const history = Array.isArray(t.history) ? t.history.map(readTrip).filter((x): x is TripRecord => x !== null) : [];
+  let history = Array.isArray(t.history) ? t.history.map(readTrip).filter((x): x is TripRecord => x !== null) : [];
+  // До v4 пик масла АКПП считался делением на 10, а не на 16.
+  if (raw.version < 4) history = history.map((x) => ({ ...x, maxTransmissionTempC: rescaleLegacyAtf(x.maxTransmissionTempC) }));
   const odo = numOrNull(m.currentOdometerKm);
   const source = SOURCES.includes(m.odometerSource as OdometerSource) ? (m.odometerSource as OdometerSource) : null;
   return {

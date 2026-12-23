@@ -32,6 +32,8 @@ export interface SurveyReport {
   demo: boolean;
   /** Быстрый тест одного блока (название кнопки); нет — общий тест. */
   test?: string;
+  /** Поиск блоков: сколько адресов опрошено. */
+  scannedAddresses?: number;
   voltage?: number;
   /** Поддерживаемые PID Mode 01 по блокам: { '7E8': ['01', '05', …] }. */
   supported01: Record<string, string[]>;
@@ -360,6 +362,76 @@ export async function runQuickTest(
   }
 }
 
+// ───────────── Поиск блоков ─────────────
+
+export const MODULE_SCAN_TITLE = 'Поиск блоков (700–7E7)';
+/**
+ * Адреса запросов: у блоков Mazda/Ford ответ приходит на «запрос + 8», поэтому запросы — это только
+ * адреса с последней цифрой 0–7. Адреса ответов (…8–…F) и общий 7DF не трогаем.
+ */
+export const SCAN_ADDRESSES = Array.from({ length: 0xe8 }, (_, i) => 0x700 + i)
+  .filter((a) => (a & 0x0f) < 8)
+  .map((a) => a.toString(16).toUpperCase());
+/** Известные по Ford и Mazda номера давления в шинах — короткая проверка у новых блоков. */
+const TPMS_CANDIDATES = ['222813', '222814', '222815', '222816', '222A05', '222A06', '222A07', '222A08'];
+
+/**
+ * Обход адресов запросом «на связи?» (3E 00, молчащим — повтор). У ответивших читается номер блока
+ * (22 F188), у ранее неизвестных — ещё номера давления в шинах. Только чтение, сессия не меняется.
+ */
+export async function runModuleScan(
+  t: ObdTransport,
+  opts: { demo?: boolean; onProgress?: (done: number, total: number, label: string) => void } = {},
+): Promise<SurveyReport> {
+  const startedAt = Date.now();
+  const entries: SurveyEntry[] = [];
+  const alive: string[] = [];
+  const known = new Map(surveyModules().map((m) => [m.tx, m.name]));
+  let voltage: number | undefined;
+
+  const request = async (tx: string, name: string, cmd: string, label: string): Promise<SurveyEntry> => {
+    let raw = '';
+    let res: { status: SurveyStatus; detail?: string };
+    try {
+      raw = await t.send(cmd, TIMEOUT_MS);
+      res = judge(raw, cmd, rxFor(tx));
+    } catch (e) {
+      if (!t.isConnected()) throw e;
+      res = { status: 'error', detail: e instanceof Error ? e.message : String(e) };
+    }
+    return { section: 'uds', tx, cmd, label: `${name}: ${label}`, raw: cleanLines(raw).join(' / '), ...res };
+  };
+  const answered = (e: SurveyEntry) => e.status === 'ok' || e.status === 'negative';
+
+  try {
+    await resetAdapter(t);
+    voltage = parseVoltage(await t.send('ATRV').catch(() => ''));
+    for (const c of ['ATH1', 'ATFCSH 7E0', 'ATFCSD 300000', 'ATFCSM 1']) await t.send(c);
+    for (let i = 0; i < SCAN_ADDRESSES.length; i++) {
+      const tx = SCAN_ADDRESSES[i];
+      const name = known.get(tx) ?? 'НОВЫЙ БЛОК';
+      await t.send(`ATSH ${tx}`);
+      await t.send(`ATCRA ${rxFor(tx)}`);
+      let tp = await request(tx, name, '3E00', 'на связи?');
+      if (!answered(tp)) tp = await request(tx, name, '3E00', 'на связи?');
+      if (answered(tp)) {
+        alive.push(rxFor(tx));
+        entries.push(tp);
+        await t.send(`ATFCSH ${tx}`);
+        entries.push(await request(tx, name, '22F188', 'идентификация'));
+        if (!known.has(tx)) for (const d of TPMS_CANDIDATES) entries.push(await request(tx, name, d, 'кандидат'));
+      }
+      opts.onProgress?.(i + 1, SCAN_ADDRESSES.length, `Адрес ${tx} · найдено ${alive.length}`);
+    }
+    return {
+      startedAt, finishedAt: Date.now(), demo: !!opts.demo, test: MODULE_SCAN_TITLE, voltage,
+      supported01: {}, aliveModules: alive, scannedAddresses: SCAN_ADDRESSES.length, entries,
+    };
+  } finally {
+    await restoreAdapter(t);
+  }
+}
+
 // ───────────── Текстовый отчёт ─────────────
 
 const STATUS_MARK: Record<SurveyStatus, string> = { ok: 'OK ', negative: 'NRC', none: '-- ', error: 'ERR' };
@@ -368,7 +440,7 @@ export function surveyToText(r: SurveyReport): string {
   const d = new Date(r.startedAt);
   const out: string[] = [];
   out.push('Mazda3 OBD — журнал датчиков');
-  if (r.test) out.push(`${r.test} · расширенная сессия 10 03`);
+  if (r.test) out.push(r.scannedAddresses ? `${r.test} · опрошено адресов: ${r.scannedAddresses}, ответили: ${r.aliveModules.length}` : `${r.test} · расширенная сессия 10 03`);
   out.push(`Дата: ${d.toLocaleString('ru-RU')} · длительность ${Math.round((r.finishedAt - r.startedAt) / 1000)} с${r.demo ? ' · ДЕМО (симулятор)' : ''}`);
   out.push(`Напряжение: ${r.voltage ?? '—'} V`);
   out.push(`Блоки на связи: ${r.aliveModules.join(', ') || 'нет'}`);

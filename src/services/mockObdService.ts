@@ -323,7 +323,7 @@ export class MockObdService implements ObdTransport {
       case 'iat': return hex(s.iat + 40);
       case 'fuelLevel': return hex((s.fuelPct * 255) / 100);
       case 'oilTemp': return hex(Math.round((s.oil + 40) * 100), 2);
-      case 'atfTemp': return hex(Math.round(s.atf * 10) & 0xffff, 2);
+      case 'atfTemp': return hex(Math.round(s.atf * 16) & 0xffff, 2);
       case 'runtime': return hex(Math.floor(s.runtime), 2);
       // Рампа GDI: ~134 бар на холостых, до ~200 под нагрузкой; LTFT около −3 %.
       case 'railPressure': return s.rpm > 0 ? hex((134 + 70 * s.throttle + noise(0.6)) * 10, 2) : hex(0, 2);

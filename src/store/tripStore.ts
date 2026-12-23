@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist, StateStorage } from 'zustand/middleware';
-import { isValidAtfTemp } from '../config/mazdaPids';
+import { isValidAtfTemp, rescaleLegacyAtf } from '../config/mazdaPids';
 
 /**
  * Журнал поездок: автозапись по оборотам, интегрирование пробега и расхода,
@@ -314,13 +314,17 @@ export const useTripStore = create<TripState>()(
     }),
     {
       name: 'mazda3obd.trips.v1',
-      /** v2: очищены пики АКПП из-за беззнакового разбора (6514 °C на холодной машине). */
-      version: 2,
+      /** v2: очищены пики АКПП из-за беззнакового разбора (6514 °C на холодной машине). v3: пики АКПП пересчитаны с / 10 на / 16. */
+      version: 3,
       migrate: (persisted, version) => {
         const st = persisted as Partial<Pick<TripState, 'fuelPriceUah' | 'history' | 'active'>>;
         if (version < 2) {
           st.history = (st.history ?? []).map((t) => ({ ...t, maxTransmissionTempC: atfOrNull(t.maxTransmissionTempC) }));
           if (st.active) st.active = { ...st.active, maxTransmissionTempC: atfOrNull(st.active.maxTransmissionTempC) };
+        }
+        if (version < 3) {
+          st.history = (st.history ?? []).map((t) => ({ ...t, maxTransmissionTempC: rescaleLegacyAtf(t.maxTransmissionTempC) }));
+          if (st.active) st.active = { ...st.active, maxTransmissionTempC: rescaleLegacyAtf(st.active.maxTransmissionTempC) };
         }
         return st as TripState;
       },

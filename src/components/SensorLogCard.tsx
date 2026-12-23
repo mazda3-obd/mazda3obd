@@ -1,11 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
-import { QUICK_TESTS, QuickTestId, runQuickTest, runSensorSurvey, SENSOR_LOG_KEY, SurveyReport, surveyToText } from '../services/sensorSurvey';
+import { MODULE_SCAN_TITLE, QUICK_TESTS, QuickTestId, runModuleScan, runQuickTest, runSensorSurvey, SENSOR_LOG_KEY, SurveyReport, surveyToText } from '../services/sensorSurvey';
 import { ObdTransport } from '../services/transport';
 import { colors, num } from '../theme';
 import { shareTextFile } from '../utils/shareFile';
 import { storage } from '../utils/storage';
 import { Panel, SectionTitle } from './ui/Screen';
+
+type TestKind = QuickTestId | 'modules';
+const testTitle = (k: TestKind) => (k === 'modules' ? MODULE_SCAN_TITLE : QUICK_TESTS[k].title);
 
 interface SavedLog {
   text: string;
@@ -15,7 +18,7 @@ interface SavedLog {
   total: number;
   alive: string[];
   /** Быстрый тест блока; нет — общий тест. */
-  test?: QuickTestId;
+  test?: TestKind;
 }
 
 const QUICK_IDS = Object.keys(QUICK_TESTS) as QuickTestId[];
@@ -38,7 +41,7 @@ export function SensorLogCard({
   linkReady: boolean;
 }) {
   const [saved, setSaved] = useState<SavedLog>();
-  const [busy, setBusy] = useState<'all' | QuickTestId | false>(false);
+  const [busy, setBusy] = useState<'all' | TestKind | false>(false);
   const [progress, setProgress] = useState<{ done: number; total: number; label: string }>();
   const [error, setError] = useState<string>();
 
@@ -52,14 +55,18 @@ export function SensorLogCard({
     });
   }, []);
 
-  const record = async (kind: 'all' | QuickTestId) => {
+  const record = async (kind: 'all' | TestKind) => {
     setBusy(kind);
     setError(undefined);
     setProgress(undefined);
     try {
       const onProgress = (done: number, total: number, label: string) => setProgress({ done, total, label });
       const r: SurveyReport = await runExclusive((t, demo) =>
-        kind === 'all' ? runSensorSurvey(t, { demo, onProgress }) : runQuickTest(t, kind, { demo, onProgress }),
+        kind === 'all'
+          ? runSensorSurvey(t, { demo, onProgress })
+          : kind === 'modules'
+            ? runModuleScan(t, { demo, onProgress })
+            : runQuickTest(t, kind, { demo, onProgress }),
       );
       const uds = r.entries.filter((e) => e.section !== 'adapter');
       const log: SavedLog = {
@@ -98,7 +105,7 @@ export function SensorLogCard({
       <SectionTitle>Журнал датчиков · временно</SectionTitle>
       <Text style={styles.help}>
         «Записать» опрашивает всё, что машина отдаёт на чтение: стандартные PID и блоки двигателя, АКПП, AWD, приборки, ABS и других —
-        около минуты. Тесты ниже перебирают параметры одного блока в расширенной сессии, 1–3 минуты каждый. Ничего не записывается и не
+        около минуты. «Поиск блоков» проверяет, какие ещё блоки есть в машине, 1–2 минуты. Тесты ниже перебирают параметры одного блока в расширенной сессии, 1–3 минуты каждый. Ничего не записывается и не
         стирается. Двигатель заведён; потом «Экспорт» и пришлите файл.
       </Text>
 
@@ -116,7 +123,7 @@ export function SensorLogCard({
       {saved && !busy ? (
         <Text style={[styles.summary, num]}>
           {new Date(saved.startedAt).toLocaleString('ru-RU')}
-          {saved.test ? ` · ${QUICK_TESTS[saved.test].title}` : ''}
+          {saved.test ? ` · ${testTitle(saved.test)}` : ''}
           {saved.demo ? ' · демо' : ''} · ответили {saved.ok} из {saved.total} · блоки: {saved.alive.join(', ') || 'нет'}
         </Text>
       ) : null}
@@ -143,6 +150,17 @@ export function SensorLogCard({
           <Text style={styles.btnText}>Экспорт</Text>
         </Pressable>
       </View>
+      <Pressable
+        onPress={() => void record('modules')}
+        disabled={!linkReady || !!busy}
+        accessibilityRole="button"
+        accessibilityLabel="Поиск блоков"
+        accessibilityState={{ disabled: !linkReady || !!busy, busy: busy === 'modules' }}
+        style={({ pressed }) => [styles.scanBtn, pressed && { opacity: 0.8 }, (!linkReady || !!busy) && busy !== 'modules' && { opacity: 0.5 }]}
+      >
+        {busy === 'modules' ? <ActivityIndicator size="small" color={colors.text} /> : null}
+        <Text style={styles.btnText}>{busy === 'modules' ? 'Ищу блоки…' : 'Поиск блоков'}</Text>
+      </Pressable>
       <View style={styles.quick}>
         {QUICK_IDS.map((id) => (
           <Pressable
@@ -174,6 +192,17 @@ const styles = StyleSheet.create({
   btnLight: { backgroundColor: colors.text },
   btnDark: { backgroundColor: colors.cardInner, borderWidth: 1, borderColor: colors.borderStrong },
   btnText: { fontSize: 14, fontWeight: '700', color: colors.text },
+  scanBtn: {
+    height: 44,
+    borderRadius: 22,
+    flexDirection: 'row',
+    gap: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.cardInner,
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+  },
   quick: { flexDirection: 'row', gap: 8 },
   quickBtn: {
     flex: 1,

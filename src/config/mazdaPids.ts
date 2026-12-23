@@ -187,15 +187,19 @@ const AB = (d: number[]) => d[0] * 256 + d[1];
 export const toInt16 = (raw: number) => (raw > 32767 ? raw - 65536 : raw);
 
 /**
- * Температура масла АКПП: 2 байта, знаковое Int16, signed / 10 °C (без смещения −40).
- * Дамп Mazda 3 BP: FF E2 → −30 / 10 = −3.0 °C при −7 °C на улице.
+ * Температура масла АКПП: 2 байта, знаковое Int16, signed / 16 °C (без смещения −40).
+ * Дампы Mazda 3 BP: FF E2 → −1.9 °C при −7 °C на улице; 03 8B → 56.7 °C при ОЖ 68 °C и масле ДВС 65 °C.
+ * Прежнее деление на 10 давало для 03 8B 90.7 °C. Шкала 1/16 — как в формулах 221E1C для Ford и Mazda CX-9.
  * 0x7FFF — служебная заглушка блока («нет значения»).
  */
 export function decodeAtfTemp(d: number[]): number {
   const raw = AB(d);
   if (raw === 0x7fff) return NaN;
-  return toInt16(raw) / 10;
+  return toInt16(raw) / 16;
 }
+
+/** Пересчёт значений, сохранённых по старой формуле (signed / 10), в signed / 16. */
+export const rescaleLegacyAtf = <T extends number | null>(v: T): T => (v === null ? v : (((v as number) * 10) / 16 as T));
 
 export const isValidAtfTemp = (v: number | null | undefined): v is number =>
   typeof v === 'number' && Number.isFinite(v) && v >= LIMITS.atfValid.min && v <= LIMITS.atfValid.max;
