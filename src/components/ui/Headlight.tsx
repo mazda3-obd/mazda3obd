@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react';
+import { Image, ImageSourcePropType, StyleSheet } from 'react-native';
 import Reanimated, {
   cancelAnimation,
   Easing,
@@ -9,8 +10,10 @@ import Reanimated, {
   withSequence,
   withTiming,
 } from 'react-native-reanimated';
-import Svg, { ClipPath, Defs, Ellipse, G, LinearGradient, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
+import Svg, { Defs, Ellipse, G, LinearGradient, Path, RadialGradient, Stop } from 'react-native-svg';
+import { images } from '../../assets/images';
 import { useFadeOut, useReveal } from './DriveIn';
+import { Glow } from './Screen';
 
 /** Фара загорается, когда машина почти остановилась (въезд — 0.2 + 1.6 с). */
 const ON_DELAY_MS = 1450;
@@ -18,12 +21,6 @@ const ON_DELAY_MS = 1450;
 const LIGHTS_OFF_DELAY_MS = 1700;
 const LIGHTS_OFF_MS = 350;
 const EASE = Easing.out(Easing.quad);
-
-/** Область вокруг фары в пикселях фото CarSideDark (1400×508). */
-const BOX = { x: -170, y: 40, w: 560, h: 420 };
-/** Контур стекла фары и нить ходовых огней на том же фото. */
-const LENS = 'M58 254 L83 238 L120 232 L171 231 L160 240 L133 253 L100 262 L66 268 Z';
-const DRL = 'M62 255 L85 240.5 L121 234.5 L164 233';
 
 /**
  * Включение света при каждом открытии вкладки: двойная вспышка, затем ровный свет.
@@ -53,81 +50,40 @@ function useLightsOn(active: boolean) {
 }
 
 /**
- * Свет фары поверх фото сбоку: стекло, линза, ходовые огни и ореол. scale — pt на пиксель фото.
+ * Свет поверх фото сбоку: слой с настоящей включённой лампой (box — его место на фото 1400×508)
+ * и слабый ореол в воздухе вокруг. scale — pt на пиксель фото.
  */
-export function Headlight({ active, scale }: { active: boolean; scale: number }) {
+function PhotoLight({ active, scale, source, box, glow, color }: { active: boolean; scale: number; source: ImageSourcePropType; box: Box; glow: Box; color: string }) {
   const style = useLightsOn(active);
+  const place = (b: Box) => ({ left: b.x * scale, top: b.y * scale, width: b.w * scale, height: b.h * scale });
   return (
-    <Reanimated.View
-      pointerEvents="none"
-      style={[{ position: 'absolute', left: BOX.x * scale, top: BOX.y * scale, width: BOX.w * scale, height: BOX.h * scale }, style]}
-    >
-      <Svg width="100%" height="100%" viewBox={`${BOX.x} ${BOX.y} ${BOX.w} ${BOX.h}`}>
-        <Defs>
-          <RadialGradient id="hlHalo" cx="50%" cy="50%" rx="50%" ry="50%">
-            <Stop offset="0" stopColor="#E4EEFF" stopOpacity={0.6} />
-            <Stop offset="0.25" stopColor="#CFE0FF" stopOpacity={0.24} />
-            <Stop offset="0.6" stopColor="#BCD2FF" stopOpacity={0.06} />
-            <Stop offset="1" stopColor="#BCD2FF" stopOpacity={0} />
-          </RadialGradient>
-          <RadialGradient id="hlLens" cx="34%" cy="45%" rx="66%" ry="110%">
-            <Stop offset="0" stopColor="#FFFFFF" stopOpacity={0.95} />
-            <Stop offset="0.45" stopColor="#E6EFFF" stopOpacity={0.6} />
-            <Stop offset="1" stopColor="#CFE0FF" stopOpacity={0.2} />
-          </RadialGradient>
-          <RadialGradient id="hlCore" cx="50%" cy="50%" rx="50%" ry="50%">
-            <Stop offset="0" stopColor="#FFFFFF" stopOpacity={1} />
-            <Stop offset="0.4" stopColor="#F4F8FF" stopOpacity={0.75} />
-            <Stop offset="1" stopColor="#DCE8FF" stopOpacity={0} />
-          </RadialGradient>
-          <ClipPath id="hlClip">
-            <Path d={LENS} />
-          </ClipPath>
-        </Defs>
-        <Ellipse cx={90} cy={248} rx={230} ry={150} fill="url(#hlHalo)" />
-        <G clipPath="url(#hlClip)">
-          <Rect x={54} y={226} width={122} height={46} fill="url(#hlLens)" />
-        </G>
-        <Path d={DRL} fill="none" stroke="#FFFFFF" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" />
-        <Ellipse cx={92} cy={248} rx={26} ry={20} fill="url(#hlCore)" />
-        <Ellipse cx={84} cy={248} rx={150} ry={5} fill="url(#hlCore)" opacity={0.45} />
-      </Svg>
+    <Reanimated.View pointerEvents="none" style={[StyleSheet.absoluteFill, style]}>
+      <Glow {...place(glow)} color={color} opacity={0.22} />
+      <Image source={source} style={[{ position: 'absolute' }, place(box)]} resizeMode="stretch" />
     </Reanimated.View>
   );
 }
 
-/** Область и контур заднего фонаря на том же фото сбоку. */
-const TAIL_BOX = { x: 1080, y: -20, w: 460, h: 400 };
-const TAIL_LENS = 'M1272 162 L1290 158 L1340 157.5 L1355 161 L1355 182 L1350 195 L1341 192 L1302 180 L1285 173 Z';
+interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
 
-/** Задний фонарь поверх фото сбоку: красное стекло, полоса габарита и ореол. */
-export function TailLight({ active, scale }: { active: boolean; scale: number }) {
-  const style = useLightsOn(active);
-  return (
-    <Reanimated.View
-      pointerEvents="none"
-      style={[{ position: 'absolute', left: TAIL_BOX.x * scale, top: TAIL_BOX.y * scale, width: TAIL_BOX.w * scale, height: TAIL_BOX.h * scale }, style]}
-    >
-      <Svg width="100%" height="100%" viewBox={`${TAIL_BOX.x} ${TAIL_BOX.y} ${TAIL_BOX.w} ${TAIL_BOX.h}`}>
-        <Defs>
-          <RadialGradient id="tlHalo" cx="50%" cy="50%" rx="50%" ry="50%">
-            <Stop offset="0" stopColor="#FF2A38" stopOpacity={0.55} />
-            <Stop offset="0.3" stopColor="#FF1F30" stopOpacity={0.2} />
-            <Stop offset="0.65" stopColor="#FF1F30" stopOpacity={0.05} />
-            <Stop offset="1" stopColor="#FF1F30" stopOpacity={0} />
-          </RadialGradient>
-          <RadialGradient id="tlLens" cx="72%" cy="45%" rx="75%" ry="120%">
-            <Stop offset="0" stopColor="#FF6A6A" stopOpacity={0.95} />
-            <Stop offset="0.45" stopColor="#FF2436" stopOpacity={0.8} />
-            <Stop offset="1" stopColor="#E0142A" stopOpacity={0.35} />
-          </RadialGradient>
-        </Defs>
-        <Ellipse cx={1322} cy={174} rx={200} ry={140} fill="url(#tlHalo)" />
-        <Path d={TAIL_LENS} fill="url(#tlLens)" />
-        <Path d="M1286 164 L1312 162.5 L1346 163 L1349 184" fill="none" stroke="#FFD5D0" strokeWidth={2.8} strokeLinecap="round" strokeLinejoin="round" />
-      </Svg>
-    </Reanimated.View>
-  );
+const HEAD_BOX: Box = { x: 20, y: 190, w: 260, h: 140 };
+const HEAD_GLOW: Box = { x: -110, y: 122, w: 420, h: 260 };
+const TAIL_BOX: Box = { x: 1220, y: 120, w: 180, h: 120 };
+const TAIL_GLOW: Box = { x: 1150, y: 65, w: 360, h: 220 };
+
+/** Передняя фара, вид сбоку. */
+export function Headlight(p: { active: boolean; scale: number }) {
+  return <PhotoLight {...p} source={images.headlightOn} box={HEAD_BOX} glow={HEAD_GLOW} color="#CFE0FF" />;
+}
+
+/** Задний фонарь, вид сбоку. */
+export function TailLight(p: { active: boolean; scale: number }) {
+  return <PhotoLight {...p} source={images.tailLightOn} box={TAIL_BOX} glow={TAIL_GLOW} color="#FF1F30" />;
 }
 
 /** Машина сверху носом вниз (EngineClosed, 900×821): область со светом перед ней. */
