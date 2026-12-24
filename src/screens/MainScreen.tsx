@@ -4,6 +4,7 @@ import Reanimated from 'react-native-reanimated';
 import { images } from '../assets/images';
 import { DashHeader, LinkProps } from '../components/DashHeader';
 import { SpinWheel, useDriveIn, useFade, useShift } from '../components/ui/DriveIn';
+import { Headlight } from '../components/ui/Headlight';
 import { Bar, blur, BigNumber, Glow, Screen, SubLine, Tile, Tiles } from '../components/ui/Screen';
 import { rangeKmFrom } from '../services/obdParser';
 import { ObdSnapshot } from '../services/obdPoller';
@@ -93,6 +94,7 @@ function CarArt({ awd, active }: { awd: ObdSnapshot['awd']; active: boolean }) {
         <Image source={images.carSide} style={{ width: '100%', height: '100%' }} resizeMode="contain" accessibilityLabel="Mazda 3 хэтчбек, вид сбоку" />
         <SpinWheel p={p} source={images.wheelFront} left={s(66.7)} top={s(104.5)} size={wheel} spin={657} />
         <SpinWheel p={p} source={images.wheelRear} left={s(408.5)} top={s(104.5)} size={wheel} spin={657} />
+        <Headlight active={active} scale={s(540) / 1400} />
       </Reanimated.View>
       <Reanimated.View style={[StyleSheet.absoluteFill, fade]}>
         <AwdChip x={s(110)} top={s(155)} value={front} label="ПЕРЕД" />

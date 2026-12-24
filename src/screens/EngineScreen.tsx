@@ -4,6 +4,7 @@ import Reanimated from 'react-native-reanimated';
 import { images } from '../assets/images';
 import { DashHeader, LinkProps } from '../components/DashHeader';
 import { useDriveIn, useFadeOut, useReveal, useShift } from '../components/ui/DriveIn';
+import { FrontLights } from '../components/ui/Headlight';
 import { Bar, BigNumber, FadedImage, Glow, Screen, SubLine, Tile, Tiles, useNavInsets } from '../components/ui/Screen';
 import { LIMITS } from '../config/mazdaPids';
 import { ObdSnapshot } from '../services/obdPoller';
@@ -47,10 +48,10 @@ export function EngineScreen({ snapshot, active = true, ...link }: LinkProps & {
   const imgW = 390 * k;
   const imgH = 356 * k;
   const overheat = oil !== undefined && oil > LIMITS.engineOil.hotAbove;
-  // Подъезжает сверху капотом вниз с закрытым капотом; после остановки капот просвечивает на 50 %.
+  // Подъезжает сверху капотом вниз с включёнными фарами; после остановки фары гаснут, затем капот просвечивает на 50 %.
   const { p } = useDriveIn(active);
   const drive = useShift(p, 'y', -420 * k);
-  const hood = useFadeOut(useReveal(active, 1900, 1400), 0.5);
+  const hood = useFadeOut(useReveal(active, 2100, 1400), 0.5);
   const runtime = useRuntime(v.runtime, snapshot.runtimeAt, (v.rpm ?? 0) > 0 && active);
   const ltftWarn = v.ltft !== undefined && Math.abs(v.ltft) > LIMITS.ltftWarnPct;
   return (
@@ -63,6 +64,7 @@ export function EngineScreen({ snapshot, active = true, ...link }: LinkProps & {
           <Reanimated.View style={[StyleSheet.absoluteFill, hood]}>
             <FadedImage source={images.engineClosed} width={imgW} height={imgH} mask="vertical" stops={[0.16, 0.88]} />
           </Reanimated.View>
+          <FrontLights active={active} scale={imgW / 900} />
         </Reanimated.View>
       </View>
       <DashHeader {...link} />

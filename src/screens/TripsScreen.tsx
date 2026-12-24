@@ -20,6 +20,7 @@ import { Button } from '../components/ui/Button';
 import { Icon } from '../components/ui/Icon';
 import { FuelTank } from '../components/FuelTank';
 import { SpinWheel, useDriveIn, useShift } from '../components/ui/DriveIn';
+import { TailLight } from '../components/ui/Headlight';
 import { Glow, Panel, Screen, SectionTitle, SubLine, Tile, Tiles, TopBar, useNavInsets } from '../components/ui/Screen';
 import { FUEL_TANK_LITERS, LIMITS } from '../config/mazdaPids';
 import { ObdSnapshot } from '../services/obdPoller';
@@ -413,6 +414,7 @@ function CarArt({ active, k }: { active: boolean; k: number }) {
         <Image source={images.carSide} style={{ width: '100%', height: '100%' }} resizeMode="contain" accessibilityLabel="Mazda 3, задняя часть" />
         <SpinWheel p={p} source={images.wheelFront} left={67.6 * k} top={105.9 * k} size={wheel} spin={648} />
         <SpinWheel p={p} source={images.wheelRear} left={413.9 * k} top={105.9 * k} size={wheel} spin={648} />
+        <TailLight active={active} scale={(547.2 * k) / 1400} />
       </Reanimated.View>
     </View>
   );
