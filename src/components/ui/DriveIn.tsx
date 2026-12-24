@@ -20,7 +20,7 @@ const AFTER = { delayMs: 1500, durationMs: 500, ease: Easing.bezier(0.25, 0.1, 0
  * Прогресс въезда при каждом открытии вкладки: p 1 → 0 (1 — старт, 0 — на месте),
  * after 0 → 1 (появление деталей после остановки). С «Уменьшением движения» — сразу на месте.
  */
-export function useDriveIn(active: boolean) {
+export function useDriveIn(active: boolean, drive = DRIVE) {
   const reduce = useReducedMotion();
   const p = useSharedValue(reduce ? 0 : 1);
   const after = useSharedValue(reduce ? 1 : 0);
@@ -40,9 +40,9 @@ export function useDriveIn(active: boolean) {
     }
     p.value = 1;
     after.value = 0;
-    p.value = withDelay(DRIVE.delayMs, withTiming(0, { duration: DRIVE.durationMs, easing: DRIVE.ease }));
+    p.value = withDelay(drive.delayMs, withTiming(0, { duration: drive.durationMs, easing: drive.ease }));
     after.value = withDelay(AFTER.delayMs, withTiming(1, { duration: AFTER.durationMs, easing: AFTER.ease }));
-  }, [active, reduce, p, after]);
+  }, [active, reduce, drive, p, after]);
   return { p, after };
 }
 

@@ -1,14 +1,16 @@
 import React from 'react';
 import { Image, ImageSourcePropType, StyleSheet, useWindowDimensions, View } from 'react-native';
-import Reanimated, { SharedValue, useAnimatedStyle } from 'react-native-reanimated';
+import Reanimated, { Easing, SharedValue, useAnimatedStyle } from 'react-native-reanimated';
 import { images } from '../assets/images';
 import { SpinWheel, useDriveIn, useFadeOut, useReveal } from './ui/DriveIn';
 import { Glow } from './ui/Screen';
 
 /** Откуда едет машина (pt макета): вдоль своей оси — справа, выше и чуть дальше от зрителя. */
 const FROM = { x: 360, y: -88, scale: 0.72 };
-/** Пройденный путь в оборотах колеса, градусы. */
-const SPIN = 1080;
+/** Подъезд спокойнее, чем на «Езде»: 2.4 с и мягче старт. */
+const DRIVE_SLOW = { delayMs: 200, durationMs: 2400, ease: Easing.bezier(0.3, 0.6, 0.35, 1) };
+/** Поворот колёс за подъезд, градусы: меньше настоящего (~1080), иначе спицы мельтешат. */
+const SPIN = 540;
 
 /** Диск на carSolid (1200×641): центр и полуоси — горизонтальная (ux, uy) вдоль кузова, вертикальная vy. */
 const WHEELS = [
@@ -47,12 +49,12 @@ export function XrayCar({
 }) {
   const { width } = useWindowDimensions();
   const k = Math.min(1.15, width / 390);
-  const { p } = useDriveIn(active);
+  const { p } = useDriveIn(active, DRIVE_SLOW);
   const drive = useAnimatedStyle(() => ({
     transform: [{ translateX: FROM.x * k * p.value }, { translateY: FROM.y * k * p.value }, { scale: 1 - (1 - FROM.scale) * p.value }],
   }));
-  // Прозрачность — только после остановки (въезд 0.2 + 1.6 с).
-  const v = useReveal(active, 1900, 1400);
+  // Прозрачность — только после остановки (въезд 0.2 + 2.4 с).
+  const v = useReveal(active, 2650, 1400);
   const solid = useFadeOut(v);
   const imgW = 390 * k;
   const imgH = 208 * k;
