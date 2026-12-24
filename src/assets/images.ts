@@ -1,7 +1,7 @@
 import { ImageSourcePropType } from 'react-native';
 
 export const images: Record<
-  'carSide' | 'carTop' | 'engineBay' | 'wheelFront' | 'wheelRear' | 'engineClosed' | 'engineOpen' | 'carSolid' | 'carXray' | 'carWiring' | 'headlightOn' | 'tailLightOn',
+  'carSide' | 'carTop' | 'engineBay' | 'wheelFront' | 'wheelRear' | 'engineClosed' | 'engineOpen' | 'carSolid' | 'carXray' | 'carWiring' | 'headlightOn' | 'tailLightOn' | 'wheel34Front' | 'wheel34Rear',
   ImageSourcePropType
 > = {
   /** Mazda 3 сбоку, нос влево, прозрачный фон, 1400×508. */
@@ -21,6 +21,9 @@ export const images: Record<
   engineOpen: require('../../assets/images/EngineOpen.webp'),
   /** Машина 3/4: кузов / в разрезе / в разрезе с проводкой; 1200×641, совмещены. */
   carSolid: require('../../assets/images/CarSolid.webp'),
+  /** Диски колёс с carSolid, развёрнутые из эллипса в круг 220×220 (место и наклон — в XrayCar). */
+  wheel34Front: require('../../assets/images/Wheel34Front.webp'),
+  wheel34Rear: require('../../assets/images/Wheel34Rear.webp'),
   carXray: require('../../assets/images/CarXray.webp'),
   carWiring: require('../../assets/images/CarWiring.webp'),
 };

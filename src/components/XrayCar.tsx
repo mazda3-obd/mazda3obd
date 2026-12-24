@@ -1,13 +1,37 @@
 import React from 'react';
 import { Image, ImageSourcePropType, StyleSheet, useWindowDimensions, View } from 'react-native';
-import Reanimated from 'react-native-reanimated';
+import Reanimated, { SharedValue, useAnimatedStyle } from 'react-native-reanimated';
 import { images } from '../assets/images';
-import { useFadeOut, useReveal } from './ui/DriveIn';
+import { SpinWheel, useDriveIn, useFadeOut, useReveal } from './ui/DriveIn';
 import { Glow } from './ui/Screen';
 
+/** Откуда едет машина (pt макета): вдоль своей оси — справа, выше и чуть дальше от зрителя. */
+const FROM = { x: 360, y: -88, scale: 0.72 };
+/** Пройденный путь в оборотах колеса, градусы. */
+const SPIN = 1080;
+
+/** Диск на carSolid (1200×641): центр и полуоси — горизонтальная (ux, uy) вдоль кузова, вертикальная vy. */
+const WHEELS = [
+  { source: images.wheel34Front, cx: 530.25, cy: 481.4, ux: 68.25, uy: -17.7, vy: 87.6 },
+  { source: images.wheel34Rear, cx: 1109.9, cy: 341.5, ux: 42.5, uy: -14.5, vy: 69.4 },
+];
+
+/** Крутящийся диск в перспективе: круг вращается, внешний слой сжимает его в эллипс с фото. */
+function Wheel34({ p, w, scale }: { p: SharedValue<number>; w: (typeof WHEELS)[number]; scale: number }) {
+  const r = w.vy * scale;
+  return (
+    <View
+      style={{ position: 'absolute', left: w.cx * scale - r, top: w.cy * scale - r, width: r * 2, height: r * 2, transform: [{ matrix: [w.ux / w.vy, w.uy / w.vy, 0, 1, 0, 0] }] }}
+    >
+      <SpinWheel p={p} source={w.source} left={0} top={0} size={r * 2} spin={SPIN} />
+    </View>
+  );
+}
+
 /**
- * Машина 3/4 под шапкой «Ухода» и «Диагностики»: при каждом открытии вкладки обычный кузов
- * растворяется и открывает совмещённую картинку под ним (в разрезе / с проводкой). Машина не едет.
+ * Машина 3/4 под шапкой «Ухода» и «Диагностики»: при каждом открытии вкладки машина подъезжает
+ * своим ходом, а после остановки обычный кузов растворяется и открывает совмещённую картинку
+ * под ним (в разрезе / с проводкой).
  * Пара лежит в одном контейнере одного размера (contain) — при переходе ничего не сдвигается.
  */
 export function XrayCar({
@@ -23,20 +47,28 @@ export function XrayCar({
 }) {
   const { width } = useWindowDimensions();
   const k = Math.min(1.15, width / 390);
-  const v = useReveal(active, 600, 1600);
+  const { p } = useDriveIn(active);
+  const drive = useAnimatedStyle(() => ({
+    transform: [{ translateX: FROM.x * k * p.value }, { translateY: FROM.y * k * p.value }, { scale: 1 - (1 - FROM.scale) * p.value }],
+  }));
+  // Прозрачность — только после остановки (въезд 0.2 + 1.6 с).
+  const v = useReveal(active, 1900, 1400);
   const solid = useFadeOut(v);
   const imgW = 390 * k;
   const imgH = 208 * k;
   return (
     <View style={[styles.block, { height: 172 * k }]} pointerEvents="none">
       <Glow left={-40 * k} top={-20 * k} width={470 * k} height={260 * k} color={glow.color} opacity={glow.opacity} />
-      <View style={{ position: 'absolute', left: (width - imgW) / 2, top: 0, width: imgW, height: imgH }} accessible accessibilityRole="image" accessibilityLabel={a11y}>
+      <Reanimated.View style={[{ position: 'absolute', left: (width - imgW) / 2, top: 0, width: imgW, height: imgH }, drive]} accessible accessibilityRole="image" accessibilityLabel={a11y}>
         {/* Обе картинки одного явного размера (в вебе Image без размера берёт исходный). */}
         <Image source={under} style={{ position: 'absolute', left: 0, top: 0, width: imgW, height: imgH }} resizeMode="contain" />
         <Reanimated.View style={[StyleSheet.absoluteFill, solid]}>
           <Image source={images.carSolid} style={{ width: imgW, height: imgH }} resizeMode="contain" />
+          {WHEELS.map((w) => (
+            <Wheel34 key={w.cx} p={p} w={w} scale={imgW / 1200} />
+          ))}
         </Reanimated.View>
-      </View>
+      </Reanimated.View>
     </View>
   );
 }
