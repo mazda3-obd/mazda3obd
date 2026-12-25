@@ -17,6 +17,8 @@ export interface SurveyEntry {
   section: 'adapter' | 'mode01' | 'uds';
   /** Блок-адресат (tx) или 7DF. */
   tx: string;
+  /** Вторая шина MS-CAN; нет — основная HS-CAN. */
+  bus?: 'ms';
   cmd: string;
   label?: string;
   /** Сырой ответ адаптера (с заголовками ATH1). */
@@ -34,6 +36,8 @@ export interface SurveyReport {
   test?: string;
   /** Поиск блоков: сколько адресов опрошено. */
   scannedAddresses?: number;
+  /** Поиск блоков на второй шине: чем закончился и что ответил адаптер на переключение. */
+  msCan?: { result: string; adapter: string[]; scanned: number };
   voltage?: number;
   /** Поддерживаемые PID Mode 01 по блокам: { '7E8': ['01', '05', …] }. */
   supported01: Record<string, string[]>;
@@ -411,20 +415,31 @@ export async function runQuickTest(
 
 // ───────────── Поиск блоков ─────────────
 
-export const MODULE_SCAN_TITLE = 'Поиск блоков (700–7E7)';
+export const MODULE_SCAN_TITLE = 'Поиск блоков (700–7F7)';
 /**
  * Адреса запросов: у блоков Mazda/Ford ответ приходит на «запрос + 8», поэтому запросы — это только
  * адреса с последней цифрой 0–7. Адреса ответов (…8–…F) и общий 7DF не трогаем.
  */
-export const SCAN_ADDRESSES = Array.from({ length: 0xe8 }, (_, i) => 0x700 + i)
+export const SCAN_ADDRESSES = Array.from({ length: 0xf8 }, (_, i) => 0x700 + i)
   .filter((a) => (a & 0x0f) < 8)
   .map((a) => a.toString(16).toUpperCase());
 /** Известные по Ford и Mazda номера давления в шинах — короткая проверка у новых блоков. */
 const TPMS_CANDIDATES = ['222813', '222814', '222815', '222816', '222A05', '222A06', '222A07', '222A08'];
+/**
+ * Команды STN (vLinker их поддерживает): 53 — MS-CAN 125 кбит/с, контакты 3/11, ISO 15765, 11 бит;
+ * 33 — то же на основной шине HS-CAN 500 кбит/с. Действуют до сброса, в память адаптера не пишутся.
+ */
+const MS_CAN_ON = 'STP 53';
+const MS_CAN_OFF = 'STP 33';
+/** Ошибка самой шины: запрос никто не подтвердил (в отличие от NO DATA — подтвердили, но не ответили). */
+const BUS_ERROR = /CAN ERROR|BUS ERROR|BUS BUSY|BUS INIT|UNABLE TO CONNECT|FB ERROR|LV RESET/i;
+/** Столько адресов подряд с ошибкой шины — второй шины на разъёме нет. */
+const BUS_ERROR_LIMIT = 6;
 
 /**
- * Обход адресов запросом «на связи?» (3E 00, молчащим — повтор). У ответивших читается номер блока
- * (22 F188), у ранее неизвестных — ещё номера давления в шинах. Только чтение, сессия не меняется.
+ * Обход адресов запросом «на связи?» (3E 00, молчащим — повтор) на основной шине, затем на MS-CAN.
+ * У ответивших читается номер блока (22 F188), у ранее неизвестных и у всех на MS-CAN — ещё номера
+ * давления в шинах. Только чтение, сессия не меняется. Сбой на второй шине не теряет результат первой.
  */
 export async function runModuleScan(
   t: ObdTransport,
@@ -434,9 +449,10 @@ export async function runModuleScan(
   const entries: SurveyEntry[] = [];
   const alive: string[] = [];
   const known = new Map(surveyModules().map((m) => [m.tx, m.name]));
+  const total = SCAN_ADDRESSES.length * 2;
   let voltage: number | undefined;
 
-  const request = async (tx: string, name: string, cmd: string, label: string): Promise<SurveyEntry> => {
+  const request = async (tx: string, name: string, cmd: string, label: string, bus?: 'ms'): Promise<SurveyEntry> => {
     let raw = '';
     let res: { status: SurveyStatus; detail?: string };
     try {
@@ -446,33 +462,86 @@ export async function runModuleScan(
       if (!t.isConnected()) throw e;
       res = { status: 'error', detail: e instanceof Error ? e.message : String(e) };
     }
-    return { section: 'uds', tx, cmd, label: `${name}: ${label}`, raw: cleanLines(raw).join(' / '), ...res };
+    return { section: 'uds', tx, ...(bus ? { bus } : {}), cmd, label: `${name}: ${label}`, raw: cleanLines(raw).join(' / '), ...res };
   };
   const answered = (e: SurveyEntry) => e.status === 'ok' || e.status === 'negative';
+  const prepare = async () => {
+    for (const c of ['ATH1', 'ATFCSH 7E0', 'ATFCSD 300000', 'ATFCSM 1']) await t.send(c);
+  };
+
+  /** Обход одной шины. false — шина не отвечает на электрическом уровне, обход прерван. */
+  const scanBus = async (offset: number, bus?: 'ms', onAddress?: () => void): Promise<boolean> => {
+    let busErrors = 0;
+    for (let i = 0; i < SCAN_ADDRESSES.length; i++) {
+      const tx = SCAN_ADDRESSES[i];
+      const name = bus ? 'блок на MS-CAN' : known.get(tx) ?? 'НОВЫЙ БЛОК';
+      await t.send(`ATSH ${tx}`);
+      await t.send(`ATCRA ${rxFor(tx)}`);
+      let tp = await request(tx, name, '3E00', 'на связи?', bus);
+      if (!answered(tp)) tp = await request(tx, name, '3E00', 'на связи?', bus);
+      onAddress?.();
+      if (answered(tp)) {
+        busErrors = 0;
+        alive.push(rxFor(tx) + (bus ? ' (MS-CAN)' : ''));
+        entries.push(tp);
+        await t.send(`ATFCSH ${tx}`);
+        entries.push(await request(tx, name, '22F188', 'идентификация', bus));
+        if (bus || !known.has(tx)) for (const d of TPMS_CANDIDATES) entries.push(await request(tx, name, d, 'кандидат', bus));
+      } else if (bus && BUS_ERROR.test(tp.raw)) {
+        if (++busErrors >= BUS_ERROR_LIMIT) return false;
+      } else busErrors = 0;
+      opts.onProgress?.(offset + i + 1, total, `${bus ? 'MS-CAN · ' : ''}Адрес ${tx} · найдено ${alive.length}`);
+    }
+    return true;
+  };
+
+  /** Вторая шина: переключение, обход, возврат на основную. */
+  const scanMsCan = async (): Promise<NonNullable<SurveyReport['msCan']>> => {
+    const out = { result: '', adapter: [] as string[], scanned: 0 };
+    const tell = async (c: string) => {
+      const r = cleanLines(await t.send(c, TIMEOUT_MS).catch((e) => (e instanceof Error ? e.message : String(e)))).join(' / ');
+      out.adapter.push(`${c} → ${r || '—'}`);
+      return r;
+    };
+    const before = alive.length;
+    try {
+      await tell('STDI');
+      if (!/OK/i.test(await tell(MS_CAN_ON))) {
+        out.result = 'не проверена: адаптер не принял команду переключения';
+        return out;
+      }
+      try {
+        // Название включённого протокола — в журнал; если адаптер называет его HS, ничего не отправляем.
+        await tell('STPR');
+        if (/\bHS\b/i.test(await tell('STPRS'))) {
+          out.result = 'не проверена: адаптер остался на основной шине';
+          return out;
+        }
+        await prepare();
+        const alivebus = await scanBus(SCAN_ADDRESSES.length, 'ms', () => out.scanned++);
+        out.result = alivebus ? `проверена, ответили блоков: ${alive.length - before}` : 'на разъёме нет или не подключена: ошибка шины';
+      } finally {
+        if (t.isConnected()) {
+          await t.send(MS_CAN_OFF, TIMEOUT_MS).catch(() => undefined);
+          await resetAdapter(t);
+        }
+      }
+    } catch (e) {
+      out.result = `прервана: ${e instanceof Error ? e.message : String(e)}`;
+    }
+    return out;
+  };
 
   try {
     await resetAdapter(t);
     voltage = parseVoltage(await t.send('ATRV').catch(() => ''));
-    for (const c of ['ATH1', 'ATFCSH 7E0', 'ATFCSD 300000', 'ATFCSM 1']) await t.send(c);
-    for (let i = 0; i < SCAN_ADDRESSES.length; i++) {
-      const tx = SCAN_ADDRESSES[i];
-      const name = known.get(tx) ?? 'НОВЫЙ БЛОК';
-      await t.send(`ATSH ${tx}`);
-      await t.send(`ATCRA ${rxFor(tx)}`);
-      let tp = await request(tx, name, '3E00', 'на связи?');
-      if (!answered(tp)) tp = await request(tx, name, '3E00', 'на связи?');
-      if (answered(tp)) {
-        alive.push(rxFor(tx));
-        entries.push(tp);
-        await t.send(`ATFCSH ${tx}`);
-        entries.push(await request(tx, name, '22F188', 'идентификация'));
-        if (!known.has(tx)) for (const d of TPMS_CANDIDATES) entries.push(await request(tx, name, d, 'кандидат'));
-      }
-      opts.onProgress?.(i + 1, SCAN_ADDRESSES.length, `Адрес ${tx} · найдено ${alive.length}`);
-    }
+    await prepare();
+    await scanBus(0);
+    const msCan = await scanMsCan();
+    opts.onProgress?.(total, total, 'Готово');
     return {
       startedAt, finishedAt: Date.now(), demo: !!opts.demo, test: MODULE_SCAN_TITLE, voltage,
-      supported01: {}, aliveModules: alive, scannedAddresses: SCAN_ADDRESSES.length, entries,
+      supported01: {}, aliveModules: alive, scannedAddresses: SCAN_ADDRESSES.length, msCan, entries,
     };
   } finally {
     await restoreAdapter(t);
@@ -505,12 +574,16 @@ export function surveyToText(r: SurveyReport): string {
   out.push('');
   out.push('== UDS (Mode 22 / 3E) по блокам ==');
   const uds = r.entries.filter((x) => x.section === 'uds');
-  const txs = [...new Set(uds.map((e) => e.tx))];
-  for (const tx of txs) {
-    const list = uds.filter((e) => e.tx === tx);
+  if (r.msCan) {
+    out.push(`Вторая шина MS-CAN: ${r.msCan.result} · опрошено адресов: ${r.msCan.scanned}`);
+    for (const a of r.msCan.adapter) out.push(`   ${a}`);
+  }
+  const groups = [...new Map(uds.map((e) => [`${e.bus ?? ''}${e.tx}`, { tx: e.tx, bus: e.bus }])).values()];
+  for (const { tx, bus } of groups) {
+    const list = uds.filter((e) => e.tx === tx && e.bus === bus);
     const range = list.filter((e) => e.label?.endsWith(': перебор'));
     const rest = list.filter((e) => !range.includes(e));
-    out.push(`-- ${tx} → ${rxFor(tx)} · ${rest[0]?.label?.split(':')[0] ?? ''}`);
+    out.push(`-- ${bus ? 'MS-CAN ' : ''}${tx} → ${rxFor(tx)} · ${rest[0]?.label?.split(':')[0] ?? ''}`);
     for (const e of rest) out.push(`${STATUS_MARK[e.status]} ${e.cmd}  ${e.detail ?? ''}${e.label ? `   [${e.label.split(': ')[1] ?? e.label}]` : ''}`);
     for (const sw of (r.sweeps ?? []).filter((x) => x.tx === tx)) {
       out.push(`   перебор ${sw.range}: ответили ${sw.ok}, отказов ${sw.nrc}, тишина ${sw.none}${sw.timeouts ? ` (адаптер не ответил: ${sw.timeouts})` : ''}${sw.stopped ? ' · прерван: блок замолчал' : ''}`);
@@ -523,6 +596,6 @@ export function surveyToText(r: SurveyReport): string {
   }
   out.push('');
   out.push('== Сырые ответы ==');
-  for (const e of r.entries) out.push(`${e.tx.padEnd(3)} ${e.cmd.padEnd(7)} ${e.raw}`);
+  for (const e of r.entries) out.push(`${e.bus ? 'MS ' : ''}${e.tx.padEnd(3)} ${e.cmd.padEnd(7)} ${e.raw}`);
   return out.join('\n');
 }
