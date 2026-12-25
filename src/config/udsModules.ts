@@ -14,9 +14,10 @@ export interface UdsModule {
   name: string;
 }
 
+// 7B7 раньше считался блоком AWD; по номеру детали BEMD-66S07 и адресам Mazda это, вероятно, RBCM.
 const RAW: { tx: string; name: string }[] = [
   { tx: ABS_TX, name: 'ABS / DSC' },
-  { tx: ECUS.AWD.tx, name: 'i-Activ AWD (полный привод)' },
+  { tx: ECUS.AWD.tx, name: 'Задний кузовной блок (RBCM)' },
   { tx: ECUS.IC.tx, name: 'Приборная панель (IC) · TPMS' },
   { tx: '726', name: 'Блок кузова (BCM)' },
   { tx: '730', name: 'Электроусилитель руля (EPS)' },
@@ -37,7 +38,7 @@ export const UDS_MODULES: UdsModule[] = RAW.filter((m, i) => RAW.findIndex((x) =
 export const ECU_FIRMWARE_LIST: { tx: string; name: string; demo: string }[] = [
   { tx: '7E0', name: 'PCM (Двигатель)', demo: 'PX08-188K2-L' },
   { tx: '7E1', name: 'TCM (АКПП)', demo: 'PX03-21PS1-E' },
-  { tx: '7B7', name: 'AWD (Полный привод)', demo: 'BEMD-66S07-B' },
+  { tx: '7B7', name: 'RBCM (Задний кузовной блок)', demo: 'BEMD-66S07-B' },
   { tx: '720', name: 'IC (Приборная панель)', demo: 'BDGF-66S14-L' },
   { tx: '760', name: 'ABS / DSC', demo: 'BCKA-4300F-B' },
   { tx: '726', name: 'BCM (Кузовная электроника)', demo: 'BEMD-66S02-S' },

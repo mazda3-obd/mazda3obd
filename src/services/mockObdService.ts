@@ -186,6 +186,17 @@ export class MockObdService implements ObdTransport {
       const data = [0x62, 0xf1, 0x88, ...[...fw].map((ch) => ch.charCodeAt(0)), ...Array(24 - fw.length).fill(0)];
       return (this.headers ? this.isoTp(rxFor(this.rawTx), data) : this.isoTp('', data)).join('\r');
     }
+    // «Разведка»: несколько номеров в одном запросе и несуществующие номера у блоков на связи.
+    if (/^22([0-9A-F]{4})+$/.test(c)) {
+      const dids = c.slice(2).match(/.{4}/g) ?? [];
+      const alive = ['PCM', 'TCM', 'AWD', 'IC'].includes(this.header) || this.rawTx === ABS_TX;
+      if (dids.length > 1) {
+        const hit = dids.find((d) => !/7F22|NO DATA/.test(this.respond('22' + d)));
+        return alive ? this.respond('22' + (hit ?? 'FFFF')) : 'NO DATA';
+      }
+      const known = PIDS.some((p) => p.command === c) || (AWD_PROBE_PIDS as readonly string[]).includes(c);
+      if (alive && !known) return (this.headers ? this.isoTp(rxFor(this.rawTx), [0x7f, 0x22, 0x31]) : ['7F2231']).join('\r');
+    }
     const diag = this.diagnostics(c);
     if (diag !== undefined) return diag;
 

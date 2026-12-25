@@ -32,7 +32,7 @@ export interface SurveyReport {
   startedAt: number;
   finishedAt: number;
   demo: boolean;
-  /** Быстрый тест одного блока (название кнопки); нет — общий тест. */
+  /** Название отдельного теста («Поиск блоков»); нет — общий тест. */
   test?: string;
   /** Поиск блоков: сколько адресов опрошено. */
   scannedAddresses?: number;
@@ -43,50 +43,14 @@ export interface SurveyReport {
   supported01: Record<string, string[]>;
   /** Блоки, ответившие хоть на что-то. */
   aliveModules: string[];
-  /** Итоги переборов диапазонов: в entries попадают только положительные ответы 62 …. */
-  sweeps?: SweepSummary[];
   entries: SurveyEntry[];
-}
-
-export interface SweepSummary {
-  tx: string;
-  /** «220200–2203FF». */
-  range: string;
-  ok: number;
-  nrc: number;
-  /** Причины отказа: код из 7F 22 XX → на каких DID. Нет у журналов до 25.12.2026. */
-  nrcDids?: Record<string, string[]>;
-  none: number;
-  /** Сколько из none — таймаут самого адаптера (связь), а не молчание блока. */
-  timeouts?: number;
-  /** Блок замолчал подряд SWEEP_SILENCE_LIMIT раз — перебор прерван. */
-  stopped?: boolean;
 }
 
 export const SENSOR_LOG_KEY = 'mazda3obd.sensorLog.v1';
 
 const TIMEOUT_MS = 2_500;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const did = (n: number) => '22' + n.toString(16).toUpperCase().padStart(4, '0');
-/** Диапазон DID [from, to] включительно. */
-export const didRange = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => did(from + i));
 
-/**
- * Быстрые тесты по одному блоку (отдельные кнопки): блок переводится в расширенную сессию 10 03,
- * перебирается диапазон DID, в конце — возврат 10 01. Общий тест перебор больше не делает.
- * Уже сняты и пусты в обычной сессии (кроме служебного 220202): 221E00–221EFF у АКПП и AWD (15.12.2026);
- * 220200–2203FF и 222000–2223FF у AWD, 220200–2202FF и 222A00–222BFF у приборки и BCM (19.12.2026).
- */
-export type QuickTestId = 'awd' | 'tpms' | 'bcm';
-export const QUICK_TESTS: Record<QuickTestId, { title: string; tx: string; name: string; ranges: [number, number][] }> = {
-  awd: { title: 'Тест AWD (7B7)', tx: ECUS.AWD.tx, name: 'i-Activ AWD', ranges: [[0x1100, 0x13ff], [0x2400, 0x26ff]] },
-  tpms: { title: 'Тест TPMS (720)', tx: ECUS.IC.tx, name: 'Приборка / TPMS', ranges: [[0x2a00, 0x2aff], [0x2b00, 0x2bff]] },
-  bcm: { title: 'Тест BCM (726)', tx: '726', name: 'Блок кузова (BCM)', ranges: [[0x2a00, 0x2aff], [0x2b00, 0x2bff]] },
-};
-/** Tester Present между запросами перебора — чтобы блок не вышел из расширенной сессии. */
-const TESTER_PRESENT_EVERY = 100;
-const SWEEP_SILENCE_LIMIT = 8;
-const sweepLabel = (r: [number, number]) => `${did(r[0])}–${did(r[1])}`;
 /** Идентификация блока (номер детали, версия ПО, номер железа) — без VIN и серийного номера. */
 const ID_DIDS = ['22F187', '22F188', '22F191'];
 
@@ -106,7 +70,7 @@ export function surveyModules(): Module[] {
   const list: Module[] = [
     { tx: ECUS.PCM.tx, rx: rxFor(ECUS.PCM.tx), name: 'PCM (двигатель)', dids: byTx(ECUS.PCM.tx) },
     { tx: ECUS.TCM.tx, rx: rxFor(ECUS.TCM.tx), name: 'TCM (АКПП)', dids: byTx(ECUS.TCM.tx) },
-    { tx: ECUS.AWD.tx, rx: rxFor(ECUS.AWD.tx), name: 'i-Activ AWD', dids: [...AWD_PROBE_PIDS, '221E30', '221E31', ...byTx(ECUS.AWD.tx)] },
+    { tx: ECUS.AWD.tx, rx: rxFor(ECUS.AWD.tx), name: 'Задний кузовной (RBCM)?', dids: [...AWD_PROBE_PIDS, '221E30', '221E31', ...byTx(ECUS.AWD.tx)] },
     { tx: ECUS.IC.tx, rx: rxFor(ECUS.IC.tx), name: 'Приборка / TPMS', dids: byTx(ECUS.IC.tx) },
     ...UDS_MODULES.map((m) => ({ tx: m.tx, rx: m.rx, name: m.name, dids: [] as string[] })),
   ];
@@ -121,7 +85,7 @@ export function surveyModules(): Module[] {
 }
 
 /** Разбор ответа блока: положительный (сервис + 0x40), отказ 7F или тишина. */
-function judge(raw: string, cmd: string, rx?: string): { status: SurveyStatus; detail?: string } {
+export function judge(raw: string, cmd: string, rx?: string): { status: SurveyStatus; detail?: string } {
   const lines = cleanLines(raw);
   const frames = collectByEcu(raw, rx ? [rx] : undefined);
   if (frames.size === 0) {
@@ -140,10 +104,10 @@ function judge(raw: string, cmd: string, rx?: string): { status: SurveyStatus; d
   return { status: ok ? 'ok' : neg ? 'negative' : 'error', detail: parts.join(' | ') };
 }
 
-const NRC_PENDING = '78';
+export const NRC_PENDING = '78';
 /** Самый частый код — «такого DID нет»: по нему список DID не нужен. */
-const NRC_NO_DID = '31';
-const NRC_TEXT: Record<string, string> = {
+export const NRC_NO_DID = '31';
+export const NRC_TEXT: Record<string, string> = {
   '10': 'общий отказ',
   '11': 'сервис не поддерживается',
   '12': 'подфункция не поддерживается',
@@ -159,7 +123,7 @@ const NRC_TEXT: Record<string, string> = {
 };
 
 /** Код отказа из ответа блока: «7F 22 31» → «31». */
-function nrcOf(raw: string, rx: string): string {
+export function nrcOf(raw: string, rx: string): string {
   const p = collectByEcu(raw, [rx]).get(rx);
   return p && p[0] === 0x7f && p[2] !== undefined ? hexBytes([p[2]]) : '??';
 }
@@ -198,7 +162,6 @@ export async function runSensorSurvey(
   const entries: SurveyEntry[] = [];
   const supported01: Record<string, string[]> = {};
   const alive = new Set<string>();
-  const sweeps: SweepSummary[] = [];
   const modules = surveyModules();
   // Оценка объёма для прогресса: адаптер + карта PID + значения + блоки.
   let total = 4 + 8 + 40 + modules.reduce((n, m) => n + 1 + ID_DIDS.length + m.dids.length, 0);
@@ -284,136 +247,25 @@ export async function runSensorSurvey(
       const known = (cmd: string) => PIDS.find((p) => p.command === cmd)?.label;
       for (const d of m.dids) await ask('uds', m.tx, d, `${m.name}: ${known(d) ?? 'кандидат'}`, m.rx);
     }
-    return { startedAt, finishedAt: Date.now(), demo: !!opts.demo, voltage, supported01, aliveModules: [...alive], sweeps, entries };
+    return { startedAt, finishedAt: Date.now(), demo: !!opts.demo, voltage, supported01, aliveModules: [...alive], entries };
   } finally {
     await restoreAdapter(t);
   }
 }
 
 /** Полный сброс адаптера, чтобы хвосты прошлых ответов не сдвигали новые. */
-async function resetAdapter(t: ObdTransport) {
+export async function resetAdapter(t: ObdTransport) {
   await t.send('ATPC').catch(() => undefined);
   await sleep(200);
   for (const step of ELM_INIT_SEQUENCE) await t.send(step.cmd, step.timeoutMs).catch(() => undefined);
 }
 
 /** Настройки как после подключения (сброс их стёр), затем заголовок фонового опроса. */
-async function restoreAdapter(t: ObdTransport) {
+export async function restoreAdapter(t: ObdTransport) {
   if (!t.isConnected()) return;
   for (const step of ELM_INIT_SEQUENCE) if (step.cmd !== 'ATZ') await t.send(step.cmd, step.timeoutMs).catch(() => undefined);
   for (const c of ['ATFCSM 0', 'ATSH 7DF', 'ATCRA']) await t.send(c).catch(() => undefined);
 }
-
-/**
- * Быстрый тест одного блока: 3E 00, расширенная сессия 10 03, перебор DID (в журнал — только 62 …),
- * Tester Present каждые 100 запросов и строго в конце — 10 01.
- * Запросы перебора уходят с числом ожидаемых ответов («221100 1»): адаптер отдаёт ответ сразу,
- * не дожидаясь своего таймаута, — это и есть основное ускорение. Положительный ответ перечитывается целиком.
- */
-export async function runQuickTest(
-  t: ObdTransport,
-  id: QuickTestId,
-  opts: { demo?: boolean; onProgress?: (done: number, total: number, label: string) => void } = {},
-): Promise<SurveyReport> {
-  const test = QUICK_TESTS[id];
-  const rx = rxFor(test.tx);
-  const startedAt = Date.now();
-  const entries: SurveyEntry[] = [];
-  const sweeps: SweepSummary[] = [];
-  const total = 4 + test.ranges.reduce((n, [a, b]) => n + b - a + 1, 0);
-  let done = 0;
-  const step = (label: string) => opts.onProgress?.(Math.min(++done, total), total, label);
-  const ask = async (cmd: string, label: string) => {
-    let raw = '';
-    let res: { status: SurveyStatus; detail?: string };
-    try {
-      raw = await t.send(cmd, TIMEOUT_MS);
-      res = judge(raw, cmd, rx);
-    } catch (e) {
-      if (!t.isConnected()) throw e;
-      res = { status: 'error', detail: e instanceof Error ? e.message : String(e) };
-    }
-    const entry: SurveyEntry = { section: 'uds', tx: test.tx, cmd, label: `${test.name}: ${label}`, raw: cleanLines(raw).join(' / '), ...res };
-    entries.push(entry);
-    step(label);
-    return entry;
-  };
-
-  let session = false;
-  let voltage: number | undefined;
-  try {
-    await resetAdapter(t);
-    voltage = parseVoltage(await t.send('ATRV').catch(() => ''));
-    for (const c of ['ATH1', `ATSH ${test.tx}`, `ATCRA ${rx}`, `ATFCSH ${test.tx}`, 'ATFCSD 300000', 'ATFCSM 1']) await t.send(c);
-    const tp = await ask('3E00', 'на связи?');
-    const s1 = await ask('1003', 'расширенная сессия');
-    session = s1.status === 'ok';
-    if (tp.status === 'none' && s1.status === 'none') {
-      return { startedAt, finishedAt: Date.now(), demo: !!opts.demo, test: test.title, voltage, supported01: {}, aliveModules: [], sweeps, entries };
-    }
-    let sent = 0;
-    for (const r of test.ranges) {
-      const sum: SweepSummary = { tx: test.tx, range: sweepLabel(r), ok: 0, nrc: 0, nrcDids: {}, none: 0, timeouts: 0 };
-      sweeps.push(sum);
-      const list = didRange(r[0], r[1]);
-      let silent = 0;
-      for (let i = 0; i < list.length; i++) {
-        const d = list[i];
-        if (++sent % TESTER_PRESENT_EVERY === 0) await t.send('3E00 1', TIMEOUT_MS).catch(() => '');
-        let raw = '';
-        let res: { status: SurveyStatus; detail?: string };
-        try {
-          raw = await t.send(`${d} 1`, TIMEOUT_MS);
-          res = judge(raw, d, rx);
-          if (res.status === 'ok') {
-            // Длинный ответ мог прийти первым кадром — перечитываем без ограничения числа ответов.
-            const full = await t.send(d, TIMEOUT_MS);
-            const r2 = judge(full, d, rx);
-            if (r2.status === 'ok') [raw, res] = [full, r2];
-          } else if (res.status === 'negative' && nrcOf(raw, rx) === NRC_PENDING) {
-            // «Ответ отложен»: сам ответ придёт вторым кадром — перечитываем без ограничения.
-            const full = await t.send(d, TIMEOUT_MS);
-            const r2 = judge(full, d, rx);
-            if (r2.status === 'ok' || r2.status === 'negative') [raw, res] = [full, r2];
-          }
-        } catch (e) {
-          if (!t.isConnected()) throw e;
-          sum.timeouts = (sum.timeouts ?? 0) + 1;
-          res = { status: 'error' };
-        }
-        step(d);
-        if (res.status === 'ok') {
-          sum.ok++;
-          entries.push({ section: 'uds', tx: test.tx, cmd: d, label: `${test.name}: перебор`, raw: cleanLines(raw).join(' / '), ...res });
-          silent = 0;
-        } else if (res.status === 'negative') {
-          sum.nrc++;
-          ((sum.nrcDids ??= {})[nrcOf(raw, rx)] ??= []).push(d);
-          silent = 0;
-        } else {
-          sum.none++;
-          if (++silent >= SWEEP_SILENCE_LIMIT) {
-            sum.stopped = true;
-            for (let j = i + 1; j < list.length; j++) step(list[j]);
-            break;
-          }
-        }
-      }
-    }
-    // Строго после перебора — возврат в обычную сессию.
-    if (session) {
-      await ask('1001', 'обычная сессия');
-      session = false;
-    }
-    return { startedAt, finishedAt: Date.now(), demo: !!opts.demo, test: test.title, voltage, supported01: {}, aliveModules: [rx], sweeps, entries };
-  } finally {
-    // Тест прервался посреди перебора — блок всё равно возвращается в обычную сессию.
-    if (session && t.isConnected()) await t.send('1001', TIMEOUT_MS).catch(() => undefined);
-    await restoreAdapter(t);
-  }
-}
-
-// ───────────── Поиск блоков ─────────────
 
 export const MODULE_SCAN_TITLE = 'Поиск блоков (700–7F7)';
 /**
@@ -556,7 +408,7 @@ export function surveyToText(r: SurveyReport): string {
   const d = new Date(r.startedAt);
   const out: string[] = [];
   out.push('Mazda3 OBD — журнал датчиков');
-  if (r.test) out.push(r.scannedAddresses ? `${r.test} · опрошено адресов: ${r.scannedAddresses}, ответили: ${r.aliveModules.length}` : `${r.test} · расширенная сессия 10 03`);
+  if (r.test) out.push(r.scannedAddresses ? `${r.test} · опрошено адресов: ${r.scannedAddresses}, ответили: ${r.aliveModules.length}` : r.test);
   out.push(`Дата: ${d.toLocaleString('ru-RU')} · длительность ${Math.round((r.finishedAt - r.startedAt) / 1000)} с${r.demo ? ' · ДЕМО (симулятор)' : ''}`);
   out.push(`Напряжение: ${r.voltage ?? '—'} V`);
   out.push(`Блоки на связи: ${r.aliveModules.join(', ') || 'нет'}`);
@@ -581,18 +433,8 @@ export function surveyToText(r: SurveyReport): string {
   const groups = [...new Map(uds.map((e) => [`${e.bus ?? ''}${e.tx}`, { tx: e.tx, bus: e.bus }])).values()];
   for (const { tx, bus } of groups) {
     const list = uds.filter((e) => e.tx === tx && e.bus === bus);
-    const range = list.filter((e) => e.label?.endsWith(': перебор'));
-    const rest = list.filter((e) => !range.includes(e));
-    out.push(`-- ${bus ? 'MS-CAN ' : ''}${tx} → ${rxFor(tx)} · ${rest[0]?.label?.split(':')[0] ?? ''}`);
-    for (const e of rest) out.push(`${STATUS_MARK[e.status]} ${e.cmd}  ${e.detail ?? ''}${e.label ? `   [${e.label.split(': ')[1] ?? e.label}]` : ''}`);
-    for (const sw of (r.sweeps ?? []).filter((x) => x.tx === tx)) {
-      out.push(`   перебор ${sw.range}: ответили ${sw.ok}, отказов ${sw.nrc}, тишина ${sw.none}${sw.timeouts ? ` (адаптер не ответил: ${sw.timeouts})` : ''}${sw.stopped ? ' · прерван: блок замолчал' : ''}`);
-      for (const [code, dids] of Object.entries(sw.nrcDids ?? {}).sort((a, b) => b[1].length - a[1].length)) {
-        out.push(`      7F 22 ${code} (${NRC_TEXT[code] ?? 'другая причина'}): ${dids.length}${code === NRC_NO_DID ? '' : ` — ${compactDids(dids)}`}`);
-      }
-      const [from, to] = sw.range.split('–');
-      for (const e of range) if (e.cmd >= from && e.cmd <= to) out.push(`OK  ${e.cmd}  ${e.detail ?? ''}`);
-    }
+    out.push(`-- ${bus ? 'MS-CAN ' : ''}${tx} → ${rxFor(tx)} · ${list[0]?.label?.split(':')[0] ?? ''}`);
+    for (const e of list) out.push(`${STATUS_MARK[e.status]} ${e.cmd}  ${e.detail ?? ''}${e.label ? `   [${e.label.split(': ')[1] ?? e.label}]` : ''}`);
   }
   out.push('');
   out.push('== Сырые ответы ==');
