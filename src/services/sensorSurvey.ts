@@ -50,7 +50,11 @@ export interface SweepSummary {
   range: string;
   ok: number;
   nrc: number;
+  /** Причины отказа: код из 7F 22 XX → на каких DID. Нет у журналов до 25.12.2026. */
+  nrcDids?: Record<string, string[]>;
   none: number;
+  /** Сколько из none — таймаут самого адаптера (связь), а не молчание блока. */
+  timeouts?: number;
   /** Блок замолчал подряд SWEEP_SILENCE_LIMIT раз — перебор прерван. */
   stopped?: boolean;
 }
@@ -130,6 +134,42 @@ function judge(raw: string, cmd: string, rx?: string): { status: SurveyStatus; d
     else if (p[0] === 0x7f) neg = true;
   }
   return { status: ok ? 'ok' : neg ? 'negative' : 'error', detail: parts.join(' | ') };
+}
+
+const NRC_PENDING = '78';
+/** Самый частый код — «такого DID нет»: по нему список DID не нужен. */
+const NRC_NO_DID = '31';
+const NRC_TEXT: Record<string, string> = {
+  '10': 'общий отказ',
+  '11': 'сервис не поддерживается',
+  '12': 'подфункция не поддерживается',
+  '13': 'неверная длина запроса',
+  '14': 'ответ слишком длинный',
+  '21': 'блок занят',
+  '22': 'условия не выполнены',
+  '31': 'такого номера нет',
+  '33': 'нужен доступ безопасности',
+  '78': 'ответ отложен',
+  '7E': 'не в этой сессии',
+  '7F': 'не в этой сессии',
+};
+
+/** Код отказа из ответа блока: «7F 22 31» → «31». */
+function nrcOf(raw: string, rx: string): string {
+  const p = collectByEcu(raw, [rx]).get(rx);
+  return p && p[0] === 0x7f && p[2] !== undefined ? hexBytes([p[2]]) : '??';
+}
+
+/** «222405, 222410–222417»: подряд идущие DID — диапазоном. */
+export function compactDids(list: string[]): string {
+  const out: string[] = [];
+  for (let i = 0; i < list.length; ) {
+    let j = i;
+    while (j + 1 < list.length && parseInt(list[j + 1], 16) === parseInt(list[j], 16) + 1) j++;
+    out.push(i === j ? list[i] : `${list[i]}–${list[j]}`);
+    i = j + 1;
+  }
+  return out.join(', ');
 }
 
 /** Битовая карта поддерживаемых PID: ответ 41 XX A B C D → номера PID. */
@@ -309,7 +349,7 @@ export async function runQuickTest(
     }
     let sent = 0;
     for (const r of test.ranges) {
-      const sum: SweepSummary = { tx: test.tx, range: sweepLabel(r), ok: 0, nrc: 0, none: 0 };
+      const sum: SweepSummary = { tx: test.tx, range: sweepLabel(r), ok: 0, nrc: 0, nrcDids: {}, none: 0, timeouts: 0 };
       sweeps.push(sum);
       const list = didRange(r[0], r[1]);
       let silent = 0;
@@ -326,9 +366,15 @@ export async function runQuickTest(
             const full = await t.send(d, TIMEOUT_MS);
             const r2 = judge(full, d, rx);
             if (r2.status === 'ok') [raw, res] = [full, r2];
+          } else if (res.status === 'negative' && nrcOf(raw, rx) === NRC_PENDING) {
+            // «Ответ отложен»: сам ответ придёт вторым кадром — перечитываем без ограничения.
+            const full = await t.send(d, TIMEOUT_MS);
+            const r2 = judge(full, d, rx);
+            if (r2.status === 'ok' || r2.status === 'negative') [raw, res] = [full, r2];
           }
         } catch (e) {
           if (!t.isConnected()) throw e;
+          sum.timeouts = (sum.timeouts ?? 0) + 1;
           res = { status: 'error' };
         }
         step(d);
@@ -338,6 +384,7 @@ export async function runQuickTest(
           silent = 0;
         } else if (res.status === 'negative') {
           sum.nrc++;
+          ((sum.nrcDids ??= {})[nrcOf(raw, rx)] ??= []).push(d);
           silent = 0;
         } else {
           sum.none++;
@@ -466,7 +513,10 @@ export function surveyToText(r: SurveyReport): string {
     out.push(`-- ${tx} → ${rxFor(tx)} · ${rest[0]?.label?.split(':')[0] ?? ''}`);
     for (const e of rest) out.push(`${STATUS_MARK[e.status]} ${e.cmd}  ${e.detail ?? ''}${e.label ? `   [${e.label.split(': ')[1] ?? e.label}]` : ''}`);
     for (const sw of (r.sweeps ?? []).filter((x) => x.tx === tx)) {
-      out.push(`   перебор ${sw.range}: ответили ${sw.ok}, отказов ${sw.nrc}, тишина ${sw.none}${sw.stopped ? ' · прерван: блок замолчал' : ''}`);
+      out.push(`   перебор ${sw.range}: ответили ${sw.ok}, отказов ${sw.nrc}, тишина ${sw.none}${sw.timeouts ? ` (адаптер не ответил: ${sw.timeouts})` : ''}${sw.stopped ? ' · прерван: блок замолчал' : ''}`);
+      for (const [code, dids] of Object.entries(sw.nrcDids ?? {}).sort((a, b) => b[1].length - a[1].length)) {
+        out.push(`      7F 22 ${code} (${NRC_TEXT[code] ?? 'другая причина'}): ${dids.length}${code === NRC_NO_DID ? '' : ` — ${compactDids(dids)}`}`);
+      }
       const [from, to] = sw.range.split('–');
       for (const e of range) if (e.cmd >= from && e.cmd <= to) out.push(`OK  ${e.cmd}  ${e.detail ?? ''}`);
     }

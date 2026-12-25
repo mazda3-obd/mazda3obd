@@ -98,6 +98,10 @@ function feedTripLog(s: ObdSnapshot, demo: boolean) {
     atfTempC: s.values.atfTemp,
     awdRearPct: s.awd.rearPct,
     odometerKm: s.odometerKm,
+    odometerAt: s.odometerAt,
+    runtimeSec: s.values.runtime,
+    runtimeAt: s.runtimeAt,
+    avgL100: s.fuel.rangeAvgL100,
     demo,
   });
 }
